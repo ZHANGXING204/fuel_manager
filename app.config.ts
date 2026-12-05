@@ -35,6 +35,7 @@ const config: ExpoConfig = {
   },
   plugins: [
     'expo-router',
+    'expo-sharing',
     'expo-font',
     'expo-image',
     'expo-status-bar',
@@ -80,6 +81,7 @@ const config: ExpoConfig = {
     reactCompiler: true,
   },
   extra: {
+    apiBaseUrl: '',
     eas: {
       projectId: '21cfbb40-8a72-4a3d-b791-5dfa96bf4f4e',
     },

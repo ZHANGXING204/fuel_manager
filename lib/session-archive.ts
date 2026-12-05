@@ -6,7 +6,7 @@ import type { Session } from './types';
 
 let archivePromise: Promise<HistoryRecord> | null = null;
 
-function archiveId(session: Session): string {
+export function sessionRecordId(session: Session): string {
   const startedAt = new Date(session.createdAt).getTime();
   return `flow-${Number.isFinite(startedAt) ? startedAt : session.createdAt}`;
 }
@@ -27,7 +27,7 @@ export async function archiveSession(
   if (archivePromise) return archivePromise;
 
   archivePromise = (async () => {
-    const id = archiveId(session);
+    const id = sessionRecordId(session);
     const archivedPhotos = session.bdnPhotoUri
       ? (await copyPhotosToHistory(id, [session.bdnPhotoUri])).filter(Boolean)
       : [];
