@@ -595,8 +595,12 @@ function homeView() {
   const steps = progressSteps();
   const current = steps.find((step) => !step.done);
   const names = session?.keyNodes?.names || [];
+  const times = session?.keyNodes?.times || [];
   const nodeIndex = session?.fuelSystem ? names.findIndex((_, index) => !nodeDone(index, session)) : -1;
-  const planned = session && nodeIndex >= 0 ? dateAfterHours(session.createdAt, session.keyNodes.times[nodeIndex] || 0) : null;
+  const plannedIndex = nodeIndex >= 0 ? nodeIndex : Math.max(0, times.length - 1);
+  const planned = session?.fuelSystem && times.length
+    ? dateAfterHours(session.createdAt, times[plannedIndex] || 0)
+    : null;
   const minutes = planned ? Math.ceil((planned.getTime() - Date.now()) / 60000) : null;
   const notice = nodeIndex >= 0 && minutes !== null && minutes <= 30;
   const nodeName = nodeIndex >= 0 ? names[nodeIndex] : '';
@@ -613,7 +617,7 @@ function homeView() {
         </div>
         <div class="stats">
           <div><span>当前节点</span><b>${session ? esc(current?.label || '全部完成') : '—'}</b></div>
-          <div><span>计划完成</span><b>${planned ? esc(formatDateTimeShort(planned)) : '—'}</b></div>
+          <div><span>计划完成时间</span><b>${planned ? esc(formatDateTimeShort(planned)) : '—'}</b></div>
           <div><span>已进行</span><b>${session ? `${elapsedHours(session.createdAt)} 小时` : '—'}</b></div>
           ${session ? '<button type="button" class="text-btn" data-action="open-flow">查看流程详情</button>' : ''}
         </div>
