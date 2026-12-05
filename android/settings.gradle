@@ -22,6 +22,20 @@ plugins {
   id("expo-autolinking-settings")
 }
 
+// Android Studio passes the selected emulator ABI (this machine's Pixel 6 is x86_64).
+// The project only builds arm64-v8a, so that injected ABI removes the CMake tasks
+// and configuration fails. Drop an ABI this project does not build.
+def injectedAbi = gradle.startParameter.projectProperties.get("android.injected.build.abi")
+def architectureLine = file("gradle.properties").readLines().find { it.startsWith("reactNativeArchitectures=") }
+def builtArchitectures = architectureLine
+  ? architectureLine.substring("reactNativeArchitectures=".length()).split(",").collect { it.trim() }
+  : ["arm64-v8a"]
+if (injectedAbi != null && !builtArchitectures.contains(injectedAbi.trim())) {
+  def properties = new LinkedHashMap(gradle.startParameter.projectProperties)
+  properties.remove("android.injected.build.abi")
+  gradle.startParameter.setProjectProperties(properties)
+}
+
 extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
   if (System.getenv('EXPO_USE_COMMUNITY_AUTOLINKING') == '1') {
     ex.autolinkLibrariesFromCommand()

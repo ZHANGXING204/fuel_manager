@@ -125,6 +125,18 @@ export default function SettingsScreen() {
           />
         </Section>
 
+        <Section title="拍照扫描">
+          <Row
+            icon="camera-outline"
+            label="拍照扫描"
+            chevron
+            onPress={() => {
+              Haptics.selectionAsync();
+              router.push('/certificate-scan' as never);
+            }}
+          />
+        </Section>
+
         <Section title="关于">
           <Row icon="apps-outline" label="应用版本" value={appVersion} />
           <Row

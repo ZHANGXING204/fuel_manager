@@ -1,4 +1,5 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+println("android.injected.build.abi=" + findProperty("android.injected.build.abi"))
 
 buildscript {
   repositories {
@@ -17,6 +18,23 @@ allprojects {
     google()
     mavenCentral()
     maven { url 'https://www.jitpack.io' }
+  }
+}
+
+// 旧版 Android 库只在 Manifest 里写了 package。AGP 8 要求 namespace，
+// 在配置阶段从 Manifest 补上，避免改 node_modules。
+subprojects { subproject ->
+  subproject.plugins.withId("com.android.library") {
+    def androidExt = subproject.extensions.findByName("android")
+    if (androidExt != null && androidExt.namespace == null) {
+      def manifestFile = subproject.file("src/main/AndroidManifest.xml")
+      if (manifestFile.exists()) {
+        def matcher = manifestFile.getText("UTF-8") =~ /package="([^"]+)"/
+        if (matcher.find()) {
+          androidExt.namespace = matcher.group(1)
+        }
+      }
+    }
   }
 }
 
