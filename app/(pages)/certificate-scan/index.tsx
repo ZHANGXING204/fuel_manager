@@ -94,8 +94,8 @@ export default function CertificateScanScreen() {
             onPress={takePhoto}
             disabled={scanning}
           >
-            <Ionicons name="camera" size={18} color={Colors.background} />
-            <Text className="text-background font-display text-md">拍摄</Text>
+            <Ionicons name="camera" size={18} color={Colors.onAccent} />
+            <Text className="text-on-accent font-display text-md">拍摄</Text>
           </PressableScale>
           <PressableScale
             className="flex-1 flex-row items-center justify-center gap-2 h-[52px] rounded-sm border border-border-strong bg-input-bg"

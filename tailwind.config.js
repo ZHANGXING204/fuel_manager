@@ -1,6 +1,5 @@
 /** @type {import('tailwindcss').Config} */
 // 与 lib/theme.ts 镜像，修改时请同步两侧。
-// 设计语言：Marine Engineering Console（船舶工程仪表盘）
 module.exports = {
   content: [
     './app/**/*.{js,jsx,ts,tsx}',
@@ -10,30 +9,31 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        background: '#0A0F14',
-        surface: '#131820',
-        'surface-light': '#1B232E',
-        'surface-high': '#22303C',
+        background: '#F3F5F8',
+        surface: '#FFFFFF',
+        'surface-light': '#EEF2F6',
+        'surface-high': '#E4EAF1',
 
-        accent: '#3B98DD',
-        'accent-dark': '#1F6BA8',
-        'accent-muted': 'rgba(59,152,221,0.12)',
+        accent: '#1677FF',
+        'accent-dark': '#0E5FD4',
+        'accent-muted': 'rgba(22,119,255,0.10)',
+        'on-accent': '#FFFFFF',
 
-        amber: '#F0A500',
-        'amber-muted': 'rgba(240,165,0,0.12)',
+        amber: '#C4840A',
+        'amber-muted': 'rgba(196,132,10,0.12)',
 
-        text: '#E5E7EB',
-        'text-secondary': '#94A3B0',
-        'text-muted': '#5B6875',
+        text: '#1C2430',
+        'text-secondary': '#526170',
+        'text-muted': '#6B7785',
 
-        error: '#E0544A',
-        success: '#3FB57E',
-        warning: '#F0A500',
+        error: '#D64545',
+        success: '#1F8F5F',
+        warning: '#C4840A',
 
-        border: '#1E2A36',
-        'border-strong': '#2A3A4A',
-        hairline: '#1A2330',
-        'input-bg': '#0F151C',
+        border: '#E1E7EE',
+        'border-strong': '#CDD5DF',
+        hairline: '#E6EBF1',
+        'input-bg': '#FFFFFF',
       },
       fontSize: {
         xs: '12px',

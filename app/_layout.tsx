@@ -75,7 +75,7 @@ export default function RootLayout() {
           <View className="flex-1 bg-background">
             <DialogProvider>
               <PendingUploadSync />
-              <StatusBar style="light" />
+              <StatusBar style="dark" />
               <Stack
                 screenOptions={{
                   headerStyle: { backgroundColor: Colors.background },

@@ -61,8 +61,8 @@ export default function NotImplementedScreen() {
           className="flex-row items-center justify-center gap-2 h-[56px] rounded-md bg-accent"
           onPress={goHome}
         >
-          <Ionicons name="home" size={18} color={Colors.background} />
-          <Text className="font-display text-lg text-background">返回首页</Text>
+          <Ionicons name="home" size={18} color={Colors.onAccent} />
+          <Text className="font-display text-lg text-on-accent">返回首页</Text>
         </PressableScale>
       </View>
     </SafeAreaView>

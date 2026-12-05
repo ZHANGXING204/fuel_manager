@@ -416,7 +416,7 @@ export default function FlowDetailScreen() {
                       }`}
                     >
                       {done ? (
-                        <Ionicons name="checkmark" size={12} color={Colors.background} />
+                        <Ionicons name="checkmark" size={12} color={Colors.onAccent} />
                       ) : accessible ? (
                         <View className="w-1.5 h-1.5 rounded-full bg-accent" />
                       ) : (

@@ -186,8 +186,7 @@ function Section({ title, children }: SectionProps) {
       <Text className="px-5 text-text font-mono-bold text-sm tracking-widest mb-2">
         {title}
       </Text>
-      <View className="border-t border-hairline">{children}</View>
-      <View className="border-b border-hairline" />
+      <View className="bg-surface border-y border-hairline">{children}</View>
     </View>
   );
 }

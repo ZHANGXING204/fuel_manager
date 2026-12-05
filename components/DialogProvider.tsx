@@ -161,7 +161,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
           <BlurView
             {...getAndroidBlurProps(blurTarget)}
             intensity={35}
-            tint="dark"
+            tint="light"
             style={StyleSheet.absoluteFill}
             pointerEvents="none"
           />
@@ -206,7 +206,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
                         key={idx}
                         onPress={() => dismiss(item.onPress)}
                         disabled={item.disabled}
-                        android_ripple={{ color: 'rgba(255,255,255,0.06)' }}
+                        android_ripple={{ color: 'rgba(28,36,48,0.06)' }}
                         className={`flex-row items-center px-5 py-4 ${
                           idx > 0 ? 'border-t border-hairline' : ''
                         } ${item.disabled ? 'opacity-55' : ''}`}
@@ -260,9 +260,7 @@ export function DialogProvider({ children }: { children: React.ReactNode }) {
                       : 'bg-accent';
                   const textCls = isCancel
                     ? 'text-text-secondary'
-                    : isDestructive
-                      ? 'text-text'
-                      : 'text-background';
+                    : 'text-on-accent';
                   return (
                     <PressableScale
                       key={idx}

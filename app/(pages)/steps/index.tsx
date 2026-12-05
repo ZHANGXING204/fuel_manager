@@ -447,14 +447,14 @@ export default function StepsScreen() {
           disabled={readOnly || submitted || !currentComplete}
         >
           <Text className={`font-display text-lg ${
-            readOnly || submitted || !currentComplete ? 'text-text-muted' : 'text-background'
+            readOnly || submitted || !currentComplete ? 'text-text-muted' : 'text-on-accent'
           }`}>
             {readOnly || submitted ? '已提交' : '提交'}
           </Text>
           <Ionicons
             name={readOnly || submitted ? 'lock-closed' : 'checkmark'}
             size={20}
-            color={readOnly || submitted || !currentComplete ? Colors.textMuted : Colors.background}
+            color={readOnly || submitted || !currentComplete ? Colors.textMuted : Colors.onAccent}
           />
         </PressableScale>
       </View>

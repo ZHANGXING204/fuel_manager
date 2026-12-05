@@ -40,8 +40,8 @@ const RANK_CONTENT: Record<
     label: '中风险',
     description: '出现轻微异常，需要加强监测。',
     color: Colors.warning,
-    foreground: Colors.background,
-    secondary: 'rgba(10,15,20,0.72)',
+    foreground: Colors.onAccent,
+    secondary: 'rgba(255,255,255,0.78)',
   },
   high: {
     label: '高风险',
