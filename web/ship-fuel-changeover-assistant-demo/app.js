@@ -1,4 +1,4 @@
-const KEY = 'fuel-web-showcase-v2';
+const KEY = 'fuel-web-showcase-v4';
 const S_LIMIT = 0.1;
 const MIN_NODES = 6;
 const MAX_NODES = 12;
@@ -82,7 +82,7 @@ function load() {
       parsed.certificateFields = [];
       parsed.scanMessage = '';
       parsed.savedSheets = parsed.savedSheets && typeof parsed.savedSheets === 'object' ? parsed.savedSheets : {};
-      if (parsed.demoVersion !== 3) return demoState();
+      if (parsed.demoVersion !== 4) return demoState();
       return parsed;
     }
   } catch { /* empty store */ }
@@ -127,7 +127,7 @@ function seed() {
     certificateImage: '',
     tab: 'home',
     stack: [],
-    demoVersion: 3,
+    demoVersion: 4,
   };
 }
 
@@ -246,7 +246,7 @@ function demoState() {
     certificateImage: DEMO_CERT,
     tab: 'home',
     stack: [],
-    demoVersion: 3,
+    demoVersion: 4,
     demoFresh: true,
   };
 }
