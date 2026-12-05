@@ -4,6 +4,7 @@ import HomeHistoryList from '@/components/HomeHistoryList';
 import HomeProgressMonitor from '@/components/HomeProgressMonitor';
 import { evaluateSessionRisk } from '@/lib/equipment-check';
 import { loadHistory, type HistoryRecord } from '@/lib/history';
+import { loadSavedPdfs, type UploadStatus } from '@/lib/pdf-store';
 import { archiveSession, shouldAutoArchive } from '@/lib/session-archive';
 import { loadSession } from '@/lib/storage';
 import type { Session } from '@/lib/types';
@@ -34,6 +35,7 @@ export default function HomeScreen() {
   const [savedSession, setSavedSession] = useState<Session | null>(null);
   const [vesselFilled, setVesselFilled] = useState(false);
   const [history, setHistory] = useState<HistoryRecord[]>([]);
+  const [uploadStatus, setUploadStatus] = useState<Record<string, UploadStatus | undefined>>({});
   const [ready, setReady] = useState(false);
 
   // 每次回到首页都刷新 session 状态
@@ -52,10 +54,15 @@ export default function HomeScreen() {
             // 归档失败时保留当前流程，下一次刷新继续尝试。
           }
         }
-        const [vessel, records] = await Promise.all([loadVesselInfo(), loadHistory()]);
+        const [vessel, records, pdfs] = await Promise.all([
+          loadVesselInfo(),
+          loadHistory(),
+          loadSavedPdfs(),
+        ]);
         if (!active) return;
         setSavedSession(session);
         setVesselFilled(isVesselInfoComplete(vessel));
+        setUploadStatus(Object.fromEntries(pdfs.map((item) => [item.id, item.uploadStatus])));
         setHistory(
           [...records].sort(
             (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime(),
@@ -88,7 +95,7 @@ export default function HomeScreen() {
         {ready ? (
           <HomeProgressMonitor key={savedSession?.createdAt ?? 'no-session'} />
         ) : null}
-        <HomeHistoryList records={history} />
+        <HomeHistoryList records={history} uploadStatus={uploadStatus} />
       </ScrollView>
     </SafeAreaView>
   );

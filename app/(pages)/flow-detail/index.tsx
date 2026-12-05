@@ -303,6 +303,27 @@ export default function FlowDetailScreen() {
           </View>
         </View>
 
+        <SectionTitle icon="document-text-outline" title="流程记录" />
+        <Pressable
+          onPress={() => {
+            Haptics.selectionAsync();
+            router.push({
+              pathname: '/process-sheet',
+              params: historyId ? { historyId } : undefined,
+            });
+          }}
+          className="flex-row items-center min-h-[76px] px-5 border-y border-border-strong bg-surface"
+        >
+          <View className="w-9 h-9 items-center justify-center mr-3">
+            <Ionicons name="document-text-outline" size={22} color={Colors.text} />
+          </View>
+          <View className="flex-1">
+            <Text className="text-text font-display text-md">查看并保存记录表</Text>
+            <Text className="text-text-muted text-xs mt-1">保存到本机后自动上传，燃油信息暂不列入</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={Colors.textMuted} />
+        </Pressable>
+
         <SectionTitle icon="shield-checkmark-outline" title="风险评估" />
         <Pressable
           onPress={() => {

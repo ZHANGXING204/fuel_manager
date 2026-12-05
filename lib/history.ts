@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { removeSavedPdf, clearSavedPdfs } from './pdf-store';
 import { deleteAllHistoryPhotos, deleteHistoryPhotos } from './photos';
 import type { FormulaParams, Session } from './types';
 
@@ -67,7 +68,7 @@ export async function deleteHistory(id: string): Promise<void> {
   const list = await loadHistory();
   const rest = list.filter((r) => r.id !== id);
   await saveHistory(rest);
-  await deleteHistoryPhotos(id);
+  await Promise.all([deleteHistoryPhotos(id), removeSavedPdf(id)]);
 }
 
 /**
@@ -85,5 +86,5 @@ export async function getHistoryById(
  */
 export async function clearAllHistory(): Promise<void> {
   await AsyncStorage.removeItem(HISTORY_KEY);
-  await deleteAllHistoryPhotos();
+  await Promise.all([deleteAllHistoryPhotos(), clearSavedPdfs()]);
 }

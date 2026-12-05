@@ -1,12 +1,19 @@
 import { formatDateTimeShort, formatTime } from '@/lib/data';
 import type { HistoryRecord } from '@/lib/history';
+import type { UploadStatus } from '@/lib/pdf-store';
 import { Colors } from '@/lib/theme';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 
-export default function HomeHistoryList({ records }: { records: HistoryRecord[] }) {
+export default function HomeHistoryList({
+  records,
+  uploadStatus,
+}: {
+  records: HistoryRecord[];
+  uploadStatus: Record<string, UploadStatus | undefined>;
+}) {
   return (
     <View className="pt-8">
       <View className="flex-row items-end justify-between px-5 pb-3">
@@ -44,6 +51,8 @@ export default function HomeHistoryList({ records }: { records: HistoryRecord[] 
                 </Text>
                 <Text className="text-text-muted text-xs mt-1">
                   结束于 {formatDateTimeShort(record.completedAt)}
+                  {uploadStatus[record.id] === 'pending' ? ' · 未上传' : ''}
+                  {uploadStatus[record.id] === 'uploaded' ? ' · 已上传' : ''}
                 </Text>
               </View>
               <Text className="text-text-secondary text-xs ml-3">

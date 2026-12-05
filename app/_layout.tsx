@@ -1,5 +1,6 @@
 import { AppBlurTargetProvider } from '@/components/AppBlurTargetProvider';
 import { DialogProvider } from '@/components/DialogProvider';
+import PendingUploadSync from '@/components/PendingUploadSync';
 import { Colors, Fonts } from '@/lib/theme';
 import {
   JetBrainsMono_400Regular,
@@ -73,6 +74,7 @@ export default function RootLayout() {
         <AppBlurTargetProvider>
           <View className="flex-1 bg-background">
             <DialogProvider>
+              <PendingUploadSync />
               <StatusBar style="light" />
               <Stack
                 screenOptions={{
