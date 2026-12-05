@@ -605,19 +605,12 @@ function homeView() {
     <p class="subtitle">Ship Fuel Changeover Safety Assessment System (SFC-SAS)</p>
     <section class="board">
       <div class="board-top">
-          <div class="vessel-plain">
-            <b>船舶基础信息</b>
-            <dl class="basics">
-              ${[
-                ['船名', vessel.shipName],
-                ['IMO编号', vessel.imoNumber],
-                ['船型', vessel.shipType],
-                ['主机型号', vessel.engineModel],
-              ].map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(String(value || '').trim() || '未填写')}</dd></div>`).join('')}
-            </dl>
-            <em>${esc(homeRiskText())}</em>
-            <button type="button" class="text-btn" data-action="vessel-card">查看船舶资料</button>
-          </div>
+        <div class="vessel-plain">
+          <b>${esc(vessel.shipName || '未填写船名')}</b>
+          <span>${esc(vessel.shipType || '未填写船型')} · IMO ${esc(vessel.imoNumber || '未填写')} · ${esc(vessel.engineModel || '未填写主机')}</span>
+          <em>${esc(homeRiskText())}</em>
+          <button type="button" class="text-btn" data-action="vessel-card">查看船舶资料</button>
+        </div>
         <div class="stats">
           <div><span>当前节点</span><b>${session ? esc(current?.label || '全部完成') : '—'}</b></div>
           <div><span>计划完成</span><b>${planned ? esc(formatDateTimeShort(planned)) : '—'}</b></div>
