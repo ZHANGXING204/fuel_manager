@@ -27,7 +27,7 @@ export default function HomeHistoryList({
           <Text className="text-text-muted text-sm mt-3">暂无已归档流程</Text>
         </View>
       ) : (
-        <View className="px-5">
+        <View className="mx-5 rounded-md border border-border bg-surface overflow-hidden">
           {records.map((record, index) => (
             <Pressable
               key={record.id}
@@ -38,7 +38,7 @@ export default function HomeHistoryList({
                   params: { historyId: record.id },
                 });
               }}
-              className={`flex-row items-center py-4 ${
+              className={`flex-row items-center px-4 py-4 ${
                 index > 0 ? 'border-t border-hairline' : ''
               }`}
             >

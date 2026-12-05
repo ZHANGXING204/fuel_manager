@@ -9,7 +9,7 @@ const config: ExpoConfig = {
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'fuelchangeover',
-  userInterfaceStyle: 'dark',
+  userInterfaceStyle: 'light',
   assetBundlePatterns: ['**/*'],
   ios: {
     supportsTablet: true,
@@ -40,9 +40,9 @@ const config: ExpoConfig = {
         image: './assets/images/splash-icon.png',
         imageWidth: 200,
         resizeMode: 'contain',
-        backgroundColor: '#0F1923',
+        backgroundColor: '#F3F5F8',
         dark: {
-          backgroundColor: '#0F1923',
+          backgroundColor: '#F3F5F8',
         },
       },
     ],

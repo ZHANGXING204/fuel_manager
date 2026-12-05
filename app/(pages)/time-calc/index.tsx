@@ -459,8 +459,8 @@ export default function TimeCalcScreen() {
                   className="flex-1 flex-row items-center justify-center gap-2 h-[56px] rounded-md bg-accent"
                   onPress={handleBegin}
                 >
-                  <Ionicons name={editMode ? 'checkmark' : 'play'} size={18} color={Colors.background} />
-                  <Text className="font-display text-lg text-background">
+                  <Ionicons name={editMode ? 'checkmark' : 'play'} size={18} color={Colors.onAccent} />
+                  <Text className="font-display text-lg text-on-accent">
                     {editMode ? '保存' : '开始换油操作'}
                   </Text>
                 </PressableScale>
@@ -470,8 +470,8 @@ export default function TimeCalcScreen() {
                 className="flex-row items-center justify-center gap-2 h-[56px] rounded-md bg-accent"
                 onPress={handleCalculate}
               >
-                <Ionicons name="calculator" size={18} color={Colors.background} />
-                <Text className="font-display text-lg text-background">
+                <Ionicons name="calculator" size={18} color={Colors.onAccent} />
+                <Text className="font-display text-lg text-on-accent">
                   计算换油时间
                 </Text>
               </PressableScale>

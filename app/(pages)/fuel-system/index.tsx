@@ -168,7 +168,7 @@ export default function FuelSystemScreen() {
         >
           <Text
             className={`font-display text-lg ${
-              canContinue ? 'text-background' : 'text-text-muted'
+              canContinue ? 'text-on-accent' : 'text-text-muted'
             }`}
           >
             {editMode ? '保存' : '继续'}
@@ -176,7 +176,7 @@ export default function FuelSystemScreen() {
           <Ionicons
             name={editMode ? 'checkmark' : 'arrow-forward'}
             size={18}
-            color={canContinue ? Colors.background : Colors.textMuted}
+            color={canContinue ? Colors.onAccent : Colors.textMuted}
           />
         </PressableScale>
       </View>}
@@ -201,7 +201,7 @@ function YesNoButton({ label, active, onPress, disabled = false, separated = fal
         separated ? 'border-l border-border' : ''
       } ${active ? 'bg-accent' : 'bg-surface'} ${disabled ? 'opacity-80' : ''}`}
     >
-      <Text className={`text-xs ${active ? 'text-background font-semibold' : 'text-text-secondary'}`}>
+      <Text className={`text-xs ${active ? 'text-on-accent font-semibold' : 'text-text-secondary'}`}>
         {label}
       </Text>
     </Pressable>

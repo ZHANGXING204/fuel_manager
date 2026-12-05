@@ -307,7 +307,7 @@ export default function HomeProgressMonitor() {
         {!started && (
           <View
             className="absolute inset-0 items-center justify-center"
-            style={{ backgroundColor: 'rgba(10,15,20,0.68)' }}
+            style={{ backgroundColor: 'rgba(243,245,248,0.92)' }}
           >
             <Ionicons name="time-outline" size={26} color={Colors.textMuted} />
             <Text className="text-text-secondary text-sm mt-2">未开始换油流程</Text>
@@ -315,8 +315,8 @@ export default function HomeProgressMonitor() {
               className="flex-row items-center justify-center gap-2 h-[44px] px-8 mt-4 rounded-md bg-accent"
               onPress={handleStart}
             >
-              <Ionicons name="play" size={16} color={Colors.background} />
-              <Text className="text-background font-display text-md">开始</Text>
+              <Ionicons name="play" size={16} color={Colors.onAccent} />
+              <Text className="text-on-accent font-display text-md">开始</Text>
             </PressableScale>
           </View>
         )}

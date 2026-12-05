@@ -270,7 +270,7 @@ export default function KeyNodesScreen() {
                 <View className="flex-1 pr-3">
                 <View className="flex-row items-center">
                   <View className="w-5 h-5 rounded-full bg-accent items-center justify-center mr-2">
-                    <Text className="text-background font-sans-bold text-[10px]">
+                    <Text className="text-on-accent font-sans-bold text-[10px]">
                       {idx + 1}
                     </Text>
                   </View>
@@ -314,7 +314,7 @@ export default function KeyNodesScreen() {
         >
           <Text
             className={`font-display text-lg ${
-              timeOrdered ? 'text-background' : 'text-text-muted'
+              timeOrdered ? 'text-on-accent' : 'text-text-muted'
             }`}
           >
             {editMode ? '保存' : '继续'}
@@ -322,7 +322,7 @@ export default function KeyNodesScreen() {
           <Ionicons
             name={editMode ? 'checkmark' : 'arrow-forward'}
             size={18}
-            color={timeOrdered ? Colors.background : Colors.textMuted}
+            color={timeOrdered ? Colors.onAccent : Colors.textMuted}
           />
         </PressableScale>
       </View>}

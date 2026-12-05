@@ -1,40 +1,36 @@
 /**
- * 设计语言：Marine Engineering Console
- * 灵感来源于船舶机舱控制室的工程仪表盘。
- *
- * 配色原则：
- * - 深石墨黑底 + 微冷色偏，区分层级靠 hairline 而非大块色差
- * - 双信号色制：深海蓝 (info/action) + 灯塔琥珀 (warning/active 标识)
- * - 工程绿 / 信号红保持哑光，避免霓虹感
+ * 浅色工作台。船舱灯光偏暗，页面用浅灰底和白卡片，避免整屏发黑。
+ * 主操作使用常见应用的蓝色，按钮文字为白色。
  *
  * 凡需在非 className 场景（Animated style、原生组件 props、Ionicons color 等）
  * 使用色值，统一从此处 import；与 tailwind.config.js 同步维护。
  */
 export const Colors = {
-  background: '#0A0F14',
-  surface: '#131820',
-  surfaceLight: '#1B232E',
-  surfaceHigh: '#22303C',
+  background: '#F3F5F8',
+  surface: '#FFFFFF',
+  surfaceLight: '#EEF2F6',
+  surfaceHigh: '#E4EAF1',
 
-  accent: '#3B98DD',
-  accentDark: '#1F6BA8',
-  accentMuted: 'rgba(59,152,221,0.12)',
+  accent: '#1677FF',
+  accentDark: '#0E5FD4',
+  accentMuted: 'rgba(22,119,255,0.10)',
+  onAccent: '#FFFFFF',
 
-  amber: '#F0A500',
-  amberMuted: 'rgba(240,165,0,0.12)',
+  amber: '#C4840A',
+  amberMuted: 'rgba(196,132,10,0.12)',
 
-  text: '#E5E7EB',
-  textSecondary: '#94A3B0',
-  textMuted: '#5B6875',
+  text: '#1C2430',
+  textSecondary: '#526170',
+  textMuted: '#6B7785',
 
-  error: '#E0544A',
-  success: '#3FB57E',
-  warning: '#F0A500',
+  error: '#D64545',
+  success: '#1F8F5F',
+  warning: '#C4840A',
 
-  border: '#1E2A36',
-  borderStrong: '#2A3A4A',
-  hairline: '#1A2330',
-  inputBg: '#0F151C',
+  border: '#E1E7EE',
+  borderStrong: '#CDD5DF',
+  hairline: '#E6EBF1',
+  inputBg: '#FFFFFF',
 };
 
 export const Spacing = {

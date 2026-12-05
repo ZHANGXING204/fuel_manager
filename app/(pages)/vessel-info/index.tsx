@@ -220,8 +220,8 @@ export default function VesselInfoScreen() {
               onPress={handleSave}
               disabled={!editableValues}
             >
-              <Ionicons name="checkmark" size={18} color={Colors.background} />
-              <Text className="font-display text-lg text-background">
+              <Ionicons name="checkmark" size={18} color={Colors.onAccent} />
+              <Text className="font-display text-lg text-on-accent">
                 保存
               </Text>
             </PressableScale>
@@ -234,8 +234,8 @@ export default function VesselInfoScreen() {
               setEditing(true);
             }}
           >
-            <Ionicons name="create-outline" size={18} color={Colors.background} />
-            <Text className="font-display text-lg text-background">
+            <Ionicons name="create-outline" size={18} color={Colors.onAccent} />
+            <Text className="font-display text-lg text-on-accent">
               {loaded ? '编辑信息' : '填写信息'}
             </Text>
           </PressableScale>

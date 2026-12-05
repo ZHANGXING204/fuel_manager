@@ -142,9 +142,9 @@ export default function ProcessSheetScreen() {
           <Ionicons
             name={alreadySaved ? 'checkmark-circle-outline' : 'save-outline'}
             size={20}
-            color={canSave ? Colors.background : Colors.textMuted}
+            color={canSave ? Colors.onAccent : Colors.textMuted}
           />
-          <Text className={`font-display text-lg ${canSave ? 'text-background' : 'text-text-muted'}`}>
+          <Text className={`font-display text-lg ${canSave ? 'text-on-accent' : 'text-text-muted'}`}>
             {saving
               ? '正在保存并上传'
               : savedRecord?.uploadStatus === 'uploaded'

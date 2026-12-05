@@ -80,8 +80,13 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
 
   useFocusEffect(
     useCallback(() => {
+      let active = true;
       loadVesselInfo().then((info) => {
-        if (!info) return;
+        if (!active) return;
+        if (!info) {
+          setVessel(null);
+          return;
+        }
         setVessel({
           shipName: info.shipName,
           imoNumber: info.imoNumber,
@@ -89,6 +94,9 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
           engineModel: info.engineModel,
         });
       });
+      return () => {
+        active = false;
+      };
     }, []),
   );
 
