@@ -1,0 +1,59 @@
+# dependencies
+node_modules/
+
+# Expo / Metro
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+
+# Android build outputs — keep the project source
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+android/.cxx/
+android/.idea/
+android/local.properties
+android/captures/
+android/*.iml
+*.apk
+*.aab
+*.ap_
+
+# iOS build outputs — keep the project source
+ios/Pods/
+ios/build/
+ios/.xcode.env.local
+*.ipa
+*.xcuserstate
+**/xcuserdata/
+
+# signing keys and secrets
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+.env
+.env*.local
+
+# logs and OS junk
+*.log
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+
+# caches and IDE
+.kotlin/
+*.tsbuildinfo
+*.orig.*
+.idea/
+*.iml
+*.hprof
+app-example

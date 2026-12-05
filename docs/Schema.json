@@ -1,0 +1,49 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fuel Changeover Procedure Schema",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["operation_id", "time_progress", "node_name", "kpi_params", "steps"],
+    "properties": {
+      "operation_id": { "type": "integer", "title": "操作项目ID" },
+      "time_progress": {
+        "type": "object",
+        "title": "时间进度比例",
+        "properties": {
+          "min": { "type": ["number", "null"], "title": "最小比例" },
+          "max": { "type": ["number", "null"], "title": "最大比例" }
+        }
+      },
+      "node_name": { "type": "string", "title": "操作节点名称" },
+      "kpi_params": { "type": "string", "title": "重点监控参数描述" },
+      "steps": {
+        "type": "array",
+        "title": "具体动作列表",
+        "items": {
+          "type": "object",
+          "required": ["step_id", "input_type", "title"],
+          "properties": {
+            "step_id": { "type": "integer", "title": "填写项目ID" },
+            "input_type": { 
+              "type": "string", 
+              "enum": ["numeric", "radio", "checkbox", "photo", "multi_photo"],
+              "title": "填写类型代码" 
+            },
+            "title": { "type": "string", "title": "项目标题" },
+            "instruction": { "type": "string", "title": "项目指导说明" },
+            "fields_config": {
+              "type": "object",
+              "properties": {
+                "unit": { "type": "string", "title": "单位" },
+                "options": { "type": "array", "items": { "type": "string" }, "title": "选项列表" },
+                "min_count": { "type": "integer", "title": "最小要求数量" },
+                "isGalleryPhotoAllowed": { "type": "boolean", "title": "是否允许从相册选择照片（默认 false）" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
