@@ -129,7 +129,28 @@ export const BDN_FIELD_ORDER = [
 const FIELD_ORDER = [...BDN_FIELD_ORDER];
 
 /**
+ * 硫含量这一项必须按「检测结果」列取值。
+ *
+ * 早期实现用标签文字匹配，从「硫含量」这个标签往下抓后面的文字，
+ * 结果抓到的是相邻的「质量指标」列（不大于 10）和「试验方法」列（GB/T258-2016），
+ * 拼成 "/层kg)|不大1310GB/T258-2016" 这类垃圾，再拿去和限值比较必然误判。
+ * 所以这里统一走表格列坐标提取，只认检测结果那一列。
+ */
+export function extractBdnSulfurValue(
+  fields: { name: string; value: string }[],
+): string | null {
+  const hit = fields.find(
+    (field) => field.name.includes('硫含量') || field.name.includes('含硫量'),
+  );
+  const value = (hit?.value ?? '').trim();
+  return value || null;
+}
+
+/**
  * 抽出 BDN 上能对应上的燃油信息。没有对应标注时返回空数组。
+ *
+ * 硫含量只取表格「检测结果」列的值：标签文字匹配会把相邻的质量指标列
+ * （不大于 10）和试验方法列（GB/T258-2016）一起粘进来，导致判定误判。
  */
 export function extractBdnFuelInfo(boxes: TextBox[]): BdnExtractedField[] {
   const labels = extractLabeledFields(boxes);
@@ -143,7 +164,15 @@ export function extractBdnFuelInfo(boxes: TextBox[]): BdnExtractedField[] {
     used.add(field.name);
   };
 
+  // 硫含量：只认检测结果列，读不到就留空，绝不退回标签匹配的拼接文本。
+  const sulfurFromTable = table.find((field) => sameItem(field.name, '硫含量'));
+  if (sulfurFromTable) {
+    push({ name: '硫含量', value: sulfurFromTable.value });
+  }
+  used.add('硫含量');
+
   for (const name of FIELD_ORDER) {
+    if (name === '硫含量') continue;
     const labeled = labels.find((field) => field.name === name);
     if (!labeled) continue;
     const measured = table.find((field) => sameItem(field.name, name));

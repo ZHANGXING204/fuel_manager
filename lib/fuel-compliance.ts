@@ -36,16 +36,27 @@ export function findSulfurField(fields: NamedField[]): NamedField | null {
 }
 
 /**
- * 解析合格证上的硫含量数值。
- * 兼容 "<0.05"、"≤10"、"2.1" 这类写法；`<0.05` 本身满足限值，取 0.05 比较即可。
+ * 解析合格证「检测结果」列里的硫含量数值。
+ *
+ * 只接受干净的数字（可带 < ≤ 或 mg/kg、% 之类的单位）。
+ * 一旦出现中文、GB/T 标准号等字样，说明取到的不是检测结果那一列
+ * （常见是把「不大于 10」和「GB/T258-2016」粘在一起），
+ * 这时宁可返回 null 当作没读到，也不能拿垃圾数字去判定合格与否。
  */
 export function parseSulfurValue(raw: string | undefined): number | null {
   const text = (raw ?? '').trim();
   if (!text) return null;
-  const cleaned = text.replace(/[<>≤≥~约＝=]/g, '').replace(/[,，]/g, '').trim();
-  const match = cleaned.match(/\d+(?:\.\d+)?/);
-  if (!match) return null;
-  const value = Number(match[0]);
+  // 含中文或标准号，说明不是检测结果列的值
+  if (/[\u4e00-\u9fa5]/.test(text)) return null;
+  if (/gbt|gb\s*\/\s*t|astm|iso|en\s*\d/i.test(text)) return null;
+  const cleaned = text
+    .replace(/[<>≤≥~约＝=]/g, '')
+    .replace(/[,，]/g, '')
+    .replace(/(mg\/kg|mg\/kg|%|ppm|m\/m)/gi, '')
+    .trim();
+  // 去掉单位后必须整体就是一个数，不能夹带其它字符
+  if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  const value = Number(cleaned);
   if (!Number.isFinite(value) || value < 0) return null;
   return value;
 }

@@ -1,5 +1,4 @@
 import { dateAfterHours } from './changeover-progress';
-import { bdnFieldsWithFallback } from './bdn-extract';
 import { formatDateTimeShort, formatTime } from './data';
 import { describeSulfur, judgeSulfur } from './fuel-compliance';
 import { preparationSafety, type EquipmentRecord } from './equipment-catalog';
@@ -194,16 +193,6 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
         {
           label: '硫含量合规判定',
           value: describeSulfur(judgeSulfur(session.bdnExtracted ?? [])),
-        },
-      ],
-      tables: [
-        {
-          title: 'BDN 识别结果',
-          columns: ['项目', '识别值'],
-          rows: bdnFieldsWithFallback(session.bdnExtracted ?? []).map((field) => [
-            field.name,
-            field.value,
-          ]),
         },
       ],
     },

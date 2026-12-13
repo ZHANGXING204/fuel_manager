@@ -32,7 +32,6 @@ import type {
   StageRecord,
 } from '@/lib/types';
 import { scanBdnFuelInfo } from '@/lib/bdn-scan';
-import { bdnFieldsWithFallback, BDN_NOT_SCANNED } from '@/lib/bdn-extract';
 import { describeSulfur, judgeSulfur, SULFUR_LIMIT, type SulfurCheck } from '@/lib/fuel-compliance';
 import { persistPhoto } from '@/lib/photos';
 import { resolveUri } from '@/lib/vfs';
@@ -857,25 +856,6 @@ export default function StepsScreen() {
           )}
         </View>
         <BdnSulfurLine check={bdnVerdict} scanned={bdnScanned} />
-        <View className="mt-3 border-t border-hairline">
-          {bdnFieldsWithFallback(session?.bdnExtracted ?? []).map((field) => {
-            const missing = field.value === BDN_NOT_SCANNED;
-            return (
-              <View
-                key={field.name}
-                className="flex-row items-center justify-between py-2 border-b border-hairline"
-              >
-                <Text className="text-text-secondary text-xs">{field.name}</Text>
-                <Text
-                  className={`text-xs ${missing ? 'text-text-muted' : 'text-text font-mono'}`}
-                  numberOfLines={1}
-                >
-                  {field.value}
-                </Text>
-              </View>
-            );
-          })}
-        </View>
       </View>
     );
   }
