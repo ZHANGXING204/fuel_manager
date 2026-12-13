@@ -1,20 +1,67 @@
-const KEY = 'fuel-web-showcase-v4';
+const KEY = 'fuel-web-showcase-v5';
 const S_LIMIT = 0.1;
 const MIN_NODES = 6;
 const MAX_NODES = 12;
 
+/** [key, label, unit, options] 与本地船舶资料页保持一致。 */
 const VESSEL_FIELDS = [
+  ['recordNo', '记录编号'],
+  ['voyageRoute', '航次起点—终点'],
+  ['ecaEntryPlan', '计划进入控制区时间'],
+  ['plannedChangeover', '计划换油开始/完成时间'],
+  ['changeoverLocation', '换油地点/水域'],
+  ['recorder', '记录责任人'],
   ['shipName', '船名'],
   ['imoNumber', 'IMO 号'],
   ['shipType', '船型'],
-  ['draft', '吃水（m）'],
-  ['deadweight', '载重吨（t）'],
+  ['buildYear', '建造年份'],
+  ['grossTonnage', '总吨', 'GT'],
+  ['deadweight', '载重吨', 't'],
+  ['dimensions', '船长/船宽/型深', 'm'],
+  ['draftBow', '艏吃水', 'm'],
+  ['draftStern', '艉吃水', 'm'],
+  ['draft', '平均吃水', 'm'],
   ['engineModel', '主机型号'],
-  ['nominalPower', '名义功率（kW）'],
-  ['minStableRpm', '最低稳定转速（r/min）'],
-  ['maxContinuousPower', '最大持续功率（kW）'],
-  ['asternResponseTime', '倒车响应时间（s）'],
+  ['engineForm', '主机形式', '', ['二冲程低速', '四冲程中速', '其他']],
+  ['nominalPower', '主机额定功率', 'kW'],
+  ['minStableRpm', '当前主机最低稳定转速', 'r/min'],
+  ['maxContinuousPower', '当前主机最大持续功率', 'kW'],
+  ['asternResponseTime', '当前正常倒车响应时间', 's'],
+  ['fuelSystemStructure', '燃油系统结构', '', ['单管', '双管', '混合式', '其他']],
+  ['changeoverControl', '转换控制方式', '', ['手动', '自动', '半自动']],
+  ['shipTimeOffsetHours', '船时校正（小时，可负）'],
+  ['remarks', '特殊说明/既往故障'],
 ];
+
+/** 开始换油前必须填写的字段，与本地 EDITABLE_VESSEL_FIELDS 一致。 */
+const VESSEL_REQUIRED = [
+  'shipName', 'imoNumber', 'shipType', 'draft', 'deadweight',
+  'engineModel', 'nominalPower', 'minStableRpm', 'maxContinuousPower', 'asternResponseTime',
+];
+
+/** 燃油系统与主机设备清单，与本地 EQUIPMENT_TEMPLATE 一致。 */
+const EQUIPMENT_TEMPLATE = [
+  ['settling', 'FO沉淀柜', ''],
+  ['purifier', 'FO分油机', ''],
+  ['service-tank', 'FO日用柜', '℃'],
+  ['strainer', '粗滤器', ''],
+  ['supply-pump', '燃油供给泵', 'MPa'],
+  ['circ-pump', '燃油循环泵', 'MPa'],
+  ['heater', '燃油加热器', '℃'],
+  ['cooler', '燃油冷却器', '℃'],
+  ['fine-filter', '细滤器', ''],
+  ['viscosity', '黏度控制器', ''],
+  ['piping', '供回油管路', ''],
+  ['valve', '三通阀', '℃'],
+  ['sensor', '温度/压力/黏度传感器', ''],
+  ['engine-pump', '主机燃油泵', ''],
+  ['injector', '喷油器', ''],
+  ['hp-pipe', '高压油管', ''],
+  ['alarm', '主机报警与监控', ''],
+];
+
+/** 阶段记录的数据来源，缺失数据不能按正常处理。 */
+const DATA_SOURCES = ['自动采集', '仪表实测', '人工记录', '估算', '缺失'];
 
 const FUEL_QUESTIONS = [
   ['autoChangeover', '是否有自动燃油转换控制系统'],
@@ -29,19 +76,25 @@ const CHECKS = [
   { key: 'b2', equipment: '沉淀柜', item: '是否有大量沉淀', options: ['无', '有'] },
   { key: 'a2', equipment: '分油机', item: '是否堵塞或跑油', options: ['正常', '故障'] },
   { key: 'a3', equipment: '日用柜', item: '出口温度', unit: '℃', numeric: true },
-  { key: 'a20', equipment: '三通阀', item: '是否在合适温度下操作', options: ['是', '否'] },
-  { key: 'a21', equipment: '三通阀', item: '转换速度', options: ['缓慢', '一般', '较快'] },
+  { key: 'a20', equipment: '三通阀', item: '温度（是否在合适温度下操作）', options: ['是', '否'], firstOnly: true },
+  { key: 'a21', equipment: '三通阀', item: '转换速度', options: ['缓慢', '一般', '较快'], firstOnly: true },
   { key: 'a4', equipment: '滤器', item: '是否堵塞（压差过高）', options: ['正常', '堵塞'] },
   { key: 'a10', equipment: '供应泵', item: '压力', unit: 'MPa', numeric: true },
   { key: 'a11', equipment: '循环泵', item: '压力', unit: 'MPa', numeric: true },
-  { key: 'a22', equipment: '加热器', item: '是否停止加热', options: ['是', '否'] },
-  { key: 'a12', equipment: '加热器', item: '温度或黏度', unit: '℃', numeric: true },
+  { key: 'a22', equipment: '加热器', item: '操作（是否停止加热）', options: ['是', '否'] },
+  { key: 'a12', equipment: '加热器', item: '温度（输入参数，温度或黏度）', unit: '℃', numeric: true },
   { key: 'a5', equipment: '精滤器', item: '是否堵塞', options: ['是', '否'] },
   { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '漏油', '气穴'] },
-  { key: 'a7', equipment: '主机', item: '排气温度', options: ['正常', '不正常'] },
+  { key: 'a7', equipment: '主机', item: '排气温度（即使一缸有问题也要记录）', options: ['正常', '不正常'] },
   { key: 'a8', equipment: '主机', item: '转速（偏离 ±5%）', options: ['正常', '偏离'] },
   { key: 'a9', equipment: '主机', item: '负荷（下降 10%）', options: ['正常', '下降'] },
+  { key: 'a19', equipment: '传感器', item: '温度/压力/黏度/压差是否报警', options: ['正常', '报警'] },
 ];
+
+/** 第一阶段（换油前）才判定的三通阀项。 */
+function checksFor(nodeIndex) {
+  return CHECKS.filter((item) => !item.firstOnly || nodeIndex === 0);
+}
 
 const DEMO_FIELDS = [
   ['氧化安定性(以总不溶物)/(mg/100mL)', '0.3'],
@@ -82,7 +135,8 @@ function load() {
       parsed.certificateFields = [];
       parsed.scanMessage = '';
       parsed.savedSheets = parsed.savedSheets && typeof parsed.savedSheets === 'object' ? parsed.savedSheets : {};
-      if (parsed.demoVersion !== 4) return demoState();
+      parsed.equipment = Array.isArray(parsed.equipment) && parsed.equipment.length ? parsed.equipment : blankEquipment();
+      if (parsed.demoVersion !== 5) return demoState();
       return parsed;
     }
   } catch { /* empty store */ }
@@ -120,6 +174,7 @@ function hydrate() {
 function seed() {
   return {
     vessel: {},
+    equipment: blankEquipment(),
     session: null,
     history: [],
     savedSheets: {},
@@ -127,8 +182,21 @@ function seed() {
     certificateImage: '',
     tab: 'home',
     stack: [],
-    demoVersion: 4,
+    demoVersion: 5,
   };
+}
+
+function blankEquipment() {
+  return EQUIPMENT_TEMPLATE.map(([id, name, unit]) => ({
+    id, name, unit, spec: '', setpoint: '', status: '', lastService: '', remark: '',
+  }));
+}
+
+/** 已填设备全部正常为正常，出现异常为严重，都没填为未评估。 */
+function preparationSafety(list = state.equipment || []) {
+  const filled = list.filter((item) => item.status === '正常' || item.status === '异常');
+  if (filled.length === 0) return '未评估';
+  return filled.every((item) => item.status === '正常') ? '正常' : '严重';
 }
 
 function demoSvg(title, lines) {
@@ -141,17 +209,51 @@ const DEMO_CERT = demoSvg('茂名石化柴油合格证', ['样品名称 0号车�
 const DEMO_BDN = demoSvg('BDN 燃油单据', ['船名 远航 07', 'IMO 9876543', '低硫柴油 8 t', '网页演示照片']);
 
 const DEMO_VESSEL = {
+  recordNo: 'RC-2026-1213-01',
+  voyageRoute: '宁波—上海',
+  ecaEntryPlan: '2026-12-13 14:00',
+  plannedChangeover: '2026-12-13 08:00 / 08:40',
+  changeoverLocation: '虾峙门外锚地',
+  recorder: '大管轮 王',
   shipName: '远航 07',
   imoNumber: '9876543',
   shipType: '散货船',
-  draft: '11.2',
+  buildYear: '2014',
+  grossTonnage: '42000',
   deadweight: '76000',
+  dimensions: '225 / 32 / 19',
+  draftBow: '11.0',
+  draftStern: '11.4',
+  draft: '11.2',
   engineModel: 'MAN B&W 6S50',
+  engineForm: '二冲程低速',
   nominalPower: '9480',
   minStableRpm: '78',
   maxContinuousPower: '8900',
   asternResponseTime: '18',
+  fuelSystemStructure: '双管',
+  changeoverControl: '手动',
+  shipTimeOffsetHours: '0',
+  remarks: '三号滤器上次清洗后压差偏高，注意观察。',
 };
+
+/** 与本地演示一致的已填设备，供燃油系统与记录表使用。 */
+function demoEquipment() {
+  const filled = {
+    settling: { spec: '12 m³ 沉淀柜', setpoint: '45', status: '正常', lastService: '2026-11-20', remark: '定期放残' },
+    purifier: { spec: 'ALFA LAVAL MOPX', setpoint: '1.5', status: '正常', lastService: '2026-11-28', remark: '' },
+    'service-tank': { spec: '8 m³ 日用柜', setpoint: '85', status: '正常', lastService: '2026-12-01', remark: '' },
+    strainer: { spec: '粗滤器 200 目', setpoint: '', status: '正常', lastService: '2026-12-05', remark: '' },
+    'supply-pump': { spec: '螺杆泵', setpoint: '0.45', status: '正常', lastService: '2026-11-10', remark: '' },
+    'circ-pump': { spec: '螺杆泵', setpoint: '0.38', status: '正常', lastService: '2026-11-10', remark: '' },
+    heater: { spec: '蒸汽加热器', setpoint: '135', status: '正常', lastService: '2026-10-30', remark: '' },
+    'fine-filter': { spec: '精滤器 10 μm', setpoint: '', status: '正常', lastService: '2026-12-08', remark: '换油后更换滤芯' },
+    valve: { spec: '气动三通阀', setpoint: '120', status: '正常', lastService: '2026-10-12', remark: '' },
+    sensor: { spec: '温度/压力/黏度', setpoint: '', status: '正常', lastService: '2026-11-15', remark: '' },
+    alarm: { spec: '主机报警系统', setpoint: '', status: '正常', lastService: '2026-11-15', remark: '' },
+  };
+  return blankEquipment().map((row) => ({ ...row, ...(filled[row.id] || {}) }));
+}
 
 function demoInspection(index) {
   const numbers = {
@@ -163,17 +265,30 @@ function demoInspection(index) {
   const choices = {
     b2: '无', a2: '正常', a3: '正常', a20: '是', a21: '一般', a4: '正常',
     a10: '正常', a11: '正常', a22: '是', a12: '正常', a5: '否', a6: '正常',
-    a7: '正常', a8: '正常', a9: '正常',
+    a7: '正常', a8: '正常', a9: '正常', a19: '正常',
   };
   let inspection = blankInspection();
-  CHECKS.forEach((item) => {
+  checksFor(index).forEach((item) => {
     inspection = applyChoice(inspection, item, choices[item.key]);
     if (item.numeric) inspection.numericValues[item.key] = numbers[item.key][index] || numbers[item.key][0];
   });
   return inspection;
 }
 
-function demoSession(startedAt, bdnPhoto) {
+/** 演示用的阶段记录：数据来源和本阶段事件。 */
+function demoStage(index) {
+  const rows = [
+    { dataSource: '仪表实测', events: '08:02 开启三通阀，先慢速转换，黏度稳定。' },
+    { dataSource: '仪表实测', events: '08:20 分油机运行平稳，日用柜温度维持 85℃。' },
+    { dataSource: '人工记录', events: '08:41 转换完成，主机负荷正常。' },
+    { dataSource: '仪表实测', events: '10:10 滤器压差正常，未见报警。' },
+    { dataSource: '自动采集', events: '12:00 各项参数自动记录，无异常。' },
+    { dataSource: '仪表实测', events: '14:00 进入控制区前复核硫含量记录。' },
+  ];
+  return rows[index] || { dataSource: '', events: '' };
+}
+
+function demoSession(startedAt, bdnPhoto, completedCount = 6) {
   const V = 8;
   const C = 1.2;
   const S_hs = 0.5;
@@ -183,10 +298,14 @@ function demoSession(startedAt, bdnPhoto) {
   const times = defaultTimes(6, T);
   const inspections = {};
   const inspectionCompletedAt = {};
+  const stageRecords = {};
   const start = new Date(startedAt).getTime();
   names.forEach((name, index) => {
-    inspections[name] = demoInspection(index);
-    inspectionCompletedAt[name] = new Date(start + times[index] * 3600000 + 8 * 60000).toISOString();
+    stageRecords[name] = demoStage(index);
+    if (index < completedCount) {
+      inspections[name] = demoInspection(index);
+      inspectionCompletedAt[name] = new Date(start + times[index] * 3600000 + 8 * 60000).toISOString();
+    }
   });
   return {
     createdAt: startedAt,
@@ -205,6 +324,7 @@ function demoSession(startedAt, bdnPhoto) {
     },
     inspections,
     inspectionCompletedAt,
+    stageRecords,
     bdnPhoto,
   };
 }
@@ -217,14 +337,16 @@ function demoClock(hour) {
 }
 
 function demoState() {
-  const current = demoSession(demoClock(8).toISOString(), DEMO_BDN);
+  // 当前流程只提交了前两个节点，其余待填，用来展示三种节点状态。
+  const current = demoSession(demoClock(8).toISOString(), DEMO_BDN, 2);
   const archivedStart = new Date(demoClock(8).getTime() - 2 * 86400000);
-  const archived = demoSession(archivedStart.toISOString(), 'saved');
+  const archived = demoSession(archivedStart.toISOString(), 'saved', 6);
   const completedAt = new Date(archivedStart.getTime() + 12 * 3600000).toISOString();
   const lastName = archived.keyNodes.names[archived.keyNodes.names.length - 1];
   const risk = riskOf(archived.inspections[lastName], lastName, archived);
   return {
     vessel: { ...DEMO_VESSEL },
+    equipment: demoEquipment(),
     session: current,
     history: [{
       id: archived.createdAt,
@@ -246,7 +368,7 @@ function demoState() {
     certificateImage: DEMO_CERT,
     tab: 'home',
     stack: [],
-    demoVersion: 4,
+    demoVersion: 5,
     demoFresh: true,
   };
 }
@@ -287,7 +409,7 @@ function defaultTimes(count, theoryT) {
 }
 
 function vesselReady() {
-  return !!state.vessel && VESSEL_FIELDS.every(([key]) => String(state.vessel[key] || '').trim());
+  return !!state.vessel && VESSEL_REQUIRED.every((key) => String(state.vessel[key] || '').trim());
 }
 
 function blankInspection() {
@@ -312,9 +434,9 @@ function applyChoice(inspection, item, option) {
   return next;
 }
 
-function inspectionComplete(inspection, bdnFilled) {
+function inspectionComplete(inspection, bdnFilled, nodeIndex = 0) {
   if (!inspection || !bdnFilled) return false;
-  return CHECKS.every((item) => {
+  return checksFor(nodeIndex).every((item) => {
     if (item.numeric) {
       return (inspection.choiceValues[item.key] || '').trim() && (inspection.numericValues[item.key] || '').trim();
     }
@@ -325,7 +447,8 @@ function inspectionComplete(inspection, bdnFilled) {
 function nodeDone(index, session = state.session) {
   if (!session?.keyNodes) return false;
   const name = session.keyNodes.names[index];
-  return !!session.inspectionCompletedAt?.[name] && inspectionComplete(session.inspections?.[name], !!session.bdnPhoto);
+  return !!session.inspectionCompletedAt?.[name]
+    && inspectionComplete(session.inspections?.[name], !!session.bdnPhoto, index);
 }
 
 function firstOpenNode(session = state.session) {
@@ -334,37 +457,110 @@ function firstOpenNode(session = state.session) {
   return index === -1 ? names.length : index;
 }
 
+/** 异常项标题与处置建议，与本地 equipment-check 保持一致。 */
+const RISK_META = {
+  b1: { equipment: '燃油舱', title: 'BDN 燃油信息不满足要求', advice: '立即上报船长，停止换油操作。' },
+  b2: { equipment: '沉淀柜', title: '发现大量沉淀', advice: '确认沉淀来源，暂停向日用柜驳油，并安排清理。' },
+  a2: { equipment: '分油机', title: '堵塞或跑油', advice: '停止分油，判断燃油是否不兼容，并清洗分油机。' },
+  a3: { equipment: '日用柜', title: '出口温度偏离正常值', advice: '调节加热器，使日用柜出口温度回到本船正常范围。' },
+  a4: { equipment: '滤器', title: '滤器堵塞或压差过高', advice: '切换备用滤器，清洗脏堵滤器，并初步判断原因。' },
+  a5: { equipment: '精滤器', title: '精滤器堵塞', advice: '切换备用精滤器，清洗脏堵滤器，并初步判断原因。' },
+  a6: { equipment: '高压泵', title: '高压泵运行异常', advice: '核实主机入口温度和黏度，按主机厂规定调整；无法恢复时降负荷或按说明书处理。' },
+  a7: { equipment: '主机', title: '排气温度异常', advice: '比较各缸排气温度，检查燃油温度、黏度、压力和滤器压差，必要时降负荷。' },
+  a8: { equipment: '主机', title: '转速偏离 ±5%', advice: '暂停继续转换燃油，检查液位、泵、压力和阀门，并与驾驶台协调降负荷。' },
+  a9: { equipment: '主机', title: '负荷下降 10%', advice: '核实负荷是否真实下降，检查供油、滤器和高压油泵；持续下降时报告船长。' },
+  a10: { equipment: '供应泵', title: '压力偏离正常值', advice: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。' },
+  a11: { equipment: '循环泵', title: '压力偏离正常值', advice: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。' },
+  a12: { equipment: '加热器', title: '温度或黏度偏离正常值', advice: '按偏离的是温度还是黏度，调整加热或温控；自动失灵时改为手动。' },
+  a20: { equipment: '三通阀', title: '未在合适温度下操作', advice: '调节加热，使操作温度落在合适区间。自动调节异常时改为手动。' },
+  a21: { equipment: '三通阀', title: '转换速度较快', advice: '放慢转换，使温度变化不超过每分钟 2℃。' },
+  a22: { equipment: '加热器', title: '换油时未停止加热', advice: '换油时停止加热。' },
+  a19: { equipment: '传感器', title: '传感器报警', advice: '先确认是不是误报警。报警属实则尽快查明原因，必要时停止加热。' },
+};
+
+/** 本节点计入风险的异常项。三通阀只在第一个节点计入。 */
+function riskFactorsOf(inspection, nodeIndex) {
+  if (!inspection) return [];
+  const triggered = [];
+  if (inspection.flags?.b1 === false) triggered.push('b1');
+  ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a19']
+    .forEach((key) => { if (itemHit(inspection, key)) triggered.push(key); });
+  if (nodeIndex === 0 && inspection.flags?.a20 === false) triggered.push('a20');
+  if (nodeIndex === 0 && inspection.flags?.a21 === true) triggered.push('a21');
+  if (inspection.flags?.a22 === false) triggered.push('a22');
+  return triggered.map((key) => {
+    const meta = RISK_META[key] || { equipment: '', title: key, advice: '' };
+    const recorded = inspection.numericValues?.[key] || inspection.choiceValues?.[key];
+    const unit = (CHECKS.find((item) => item.key === key) || {}).unit || '';
+    return {
+      key,
+      equipment: meta.equipment,
+      title: meta.title,
+      detail: recorded ? `记录值：${recorded}${unit}` : '检查结果触发风险条件',
+      advice: meta.advice,
+    };
+  });
+}
+
+/**
+ * 按文档系数算 R：R =（1 + 各项扣分）× b1 × b2。
+ * b2 取上一节点故障；缺数据时低风险升为中风险。
+ */
 function riskOf(inspection, nodeName, session = state.session) {
   if (!inspection) return null;
-  const flags = inspection.flags || {};
-  const triggered = [];
-  if (flags.b2 === false) triggered.push('沉淀柜有大量沉淀');
-  if (!session?.bdnPhoto) triggered.push('缺少 BDN 燃油照片');
-  for (const item of CHECKS) {
-    if (item.key === 'b2') continue;
-    if (item.numeric) {
-      if (inspection.choiceValues[item.key] === '偏离') triggered.push(`${item.equipment}${item.item}偏离`);
-    } else if (itemHit(inspection, item.key)) {
-      triggered.push(`${item.equipment}：${item.item}`);
-    }
-  }
-  const d1 = session?.fuelSystem?.d1 ?? 1;
-  const c1 = nodeName.startsWith('进江安全节点') ? 0.8 : 1;
-  const penalties = {
-    a2: -0.1, a3: -0.1, a4: -0.1, a5: -0.1, a6: -0.5, a7: -0.3, a8: -0.3, a9: -0.3,
-    a10: -0.1, a11: -0.1, a12: -0.1, a20: -0.1, a21: -0.1, a22: -0.1,
-  };
+  const names = session?.keyNodes?.names || [];
+  const nodeIndex = Math.max(0, names.indexOf(nodeName));
+  const previousFault = previousFaultOf(session, nodeIndex);
+  const penalties = [0.1, 0.1, 0.1, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1];
+  const keys = ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12'];
   let sumA = 1;
-  for (const [key, value] of Object.entries(penalties)) {
-    const hit = itemHit(inspection, key);
-    if (hit) sumA += value;
-  }
-  const prodB = (session?.bdnPhoto ? 1 : 0) * (flags.b2 === false ? 0 : 1);
-  const score = sumA * prodB * c1 * d1;
-  if (triggered.length === 0) return { rank: 'low', label: '低风险', factors: [] };
-  const rank = score >= 1.3 ? 'low' : score >= 0.8 ? 'medium' : 'high';
+  keys.forEach((key, i) => { if (itemHit(inspection, key)) sumA -= penalties[i]; });
+  if (nodeIndex === 0 && inspection.flags?.a20 === false) sumA -= 0.1;
+  if (nodeIndex === 0 && inspection.flags?.a21 === true) sumA -= 0.1;
+  if (inspection.flags?.a22 === false) sumA -= 0.1;
+  if (itemHit(inspection, 'a19')) sumA -= 0.1;
+  const b1 = inspection.flags?.b1 === false ? 0 : 1;
+  const b2 = previousFault === '未解决' ? 0 : 1;
+  const score = sumA * b1 * b2;
+  const factors = riskFactorsOf(inspection, nodeIndex);
+  const missing = session?.stageRecords?.[nodeName]?.dataSource === '缺失';
+  let rank = score >= 1 ? 'low' : score <= 0.5 ? 'high' : 'medium';
+  if (missing && rank === 'low') rank = 'medium';
   const label = rank === 'low' ? '低风险' : rank === 'medium' ? '中风险' : '高风险';
-  return { rank, label, factors: triggered };
+  const safety = rank === 'low' ? '正常' : rank === 'medium' ? '一般' : '严重';
+  const hazardParts = [];
+  if (missing) hazardParts.push('本阶段数据缺失，不能按正常处理');
+  if (previousFault === '未解决') hazardParts.push('上一节点的故障仍未消除');
+  hazardParts.push(...factors.map((factor) => factor.title));
+  const measures = [...new Set(factors.map((factor) => factor.advice).filter(Boolean))];
+  const measure = measures.length
+    ? measures.join('；')
+    : missing ? '补齐本阶段数据后重新评估。' : '继续按计划监视。';
+  return {
+    rank,
+    label,
+    score,
+    safety,
+    factors,
+    previousFault,
+    closed: rank === 'low' ? '已闭环' : '未闭环',
+    hazard: hazardParts.length ? hazardParts.join('；') : '未发现可能影响燃油供给或主机运行的异常。',
+    measure,
+  };
+}
+
+/** 用前后两个节点的异常项判断上一节点故障有没有消除。 */
+function previousFaultOf(session, nodeIndex) {
+  if (nodeIndex <= 0) return '无';
+  const names = session?.keyNodes?.names || [];
+  const previous = session.inspections?.[names[nodeIndex - 1]];
+  if (!previous) return '无';
+  const previousKeys = riskFactorsOf(previous, nodeIndex - 1).map((factor) => factor.key);
+  if (previousKeys.length === 0) return '无';
+  const current = session.inspections?.[names[nodeIndex]];
+  if (!current) return '未解决';
+  const currentKeys = new Set(riskFactorsOf(current, nodeIndex).map((factor) => factor.key));
+  return previousKeys.some((key) => currentKeys.has(key)) ? '未解决' : '已解决';
 }
 
 function itemHit(inspection, key) {
@@ -380,7 +576,10 @@ function currentRisk(session = state.session) {
   const names = session?.keyNodes?.names ?? [];
   let latest = null;
   names.forEach((name) => {
-    if (session.inspections?.[name]) latest = { name, inspection: session.inspections[name] };
+    // 只看已提交的节点，草稿不参与风险评估
+    if (session.inspectionCompletedAt?.[name] && session.inspections?.[name]) {
+      latest = { name, inspection: session.inspections[name] };
+    }
   });
   if (!latest) return { rank: 'idle', label: '等待节点填写', factors: [] };
   const risk = riskOf(latest.inspection, latest.name, session);
@@ -580,10 +779,24 @@ function stepOpen(step, session) {
   return false;
 }
 
+/**
+ * 节点状态用颜色区分：
+ * 已完成 = 灰色，进行中 = 绿色，未完成 = 琥珀色。
+ * 「未开放」只是还不能点，颜色仍属未完成，用虚线边框区分。
+ */
+function stepStatus(step, current) {
+  if (step.done) return 'done';
+  if (step === current) return 'current';
+  return 'pending';
+}
+
 function stepCell(step, current, session) {
+  const status = stepStatus(step, current);
   const open = stepOpen(step, session);
-  const hint = !open ? '未开放' : step.done ? '查看' : '进入';
-  const cls = `pill-step ${step.done ? 'done' : ''} ${!step.done && step === current ? 'current' : ''} ${open ? 'can' : 'locked'}`;
+  const hint = status === 'done' ? '已完成'
+    : status === 'current' ? '进行中'
+      : open ? '待填写' : '未完成';
+  const cls = `pill-step ${status}${open ? '' : ' locked'}`;
   const body = `<b>${esc(step.label)}</b><small>${hint}</small>`;
   if (!open) return `<div class="${cls}">${body}</div>`;
   return `<button type="button" class="${cls}" data-step="${step.key}">${body}</button>`;
@@ -638,9 +851,9 @@ function homeView() {
     </section>
     <div class="pair">
       <div class="panel">
-        <b>拍照扫描</b>
-        <span>选出照片后展示茂名合格证样张的分析项目和检测结果</span>
-        <button type="button" class="btn" data-open="certificate">打开</button>
+        <b>拍照扫描<span class="tag-web">网页仅演示</span></b>
+        <span>网页没有相机和识别能力，只能展示固定样张。真正的合格证识别请在安卓 App 上操作。</span>
+        <button type="button" class="btn" data-open="certificate">查看说明</button>
       </div>
       <div class="panel">
         <b>历史记录</b>
@@ -656,22 +869,27 @@ function homeView() {
 
 function settingsView() {
   const count = state.history.length;
-  const hasData = count > 0 || vesselReady() || !!state.session || !!(state.vessel && Object.values(state.vessel).some((value) => String(value || '').trim()));
+  const hasVessel = !!(state.vessel && Object.values(state.vessel).some((value) => String(value || '').trim()));
+  const hasEquipment = (state.equipment || []).some((item) =>
+    [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => String(value || '').trim()));
+  const hasData = count > 0 || hasVessel || hasEquipment || !!state.session;
   return `
     <h1 class="page-title">设置</h1>
     <div class="settings-grid">
       <section class="card">
         <h2>船舶资料</h2>
-        <button class="list-row" data-open="vessel"><span>船舶基础信息</span></button>
+        <button class="list-row" data-open="vessel"><span>船舶基础信息</span><span class="chev">›</span></button>
+        <button class="list-row" data-open="equipment"><span>设备配置</span><span class="chev">›</span></button>
       </section>
       <section class="card">
         <h2>拍照扫描</h2>
-        <button class="list-row" data-open="certificate"><span>拍照扫描</span></button>
+        <button class="list-row" data-open="certificate"><span>拍照扫描<span class="tag-web">网页仅演示</span></span><span class="chev">›</span></button>
       </section>
       <section class="card">
         <h2>关于</h2>
+        <button class="list-row" data-action="guide"><span>了解本应用</span><span class="chev">›</span></button>
         <div class="list-row"><span>应用版本</span><span>1.0.2</span></div>
-        <button class="list-row" data-action="about"><span>关于本应用</span></button>
+        <button class="list-row" data-action="about"><span>关于本应用</span><span class="chev">›</span></button>
       </section>
       <section class="card">
         <h2>数据管理</h2>
@@ -682,8 +900,37 @@ function settingsView() {
   `;
 }
 
+/** 设备配置：设定值、状态、检修和备注，可留空。 */
+function equipmentView() {
+  const locked = ctx.readOnly;
+  const rows = state.equipment || [];
+  return `
+    ${header('设备配置')}
+    <p class="lede">填写本船已有设备的正常参数和当前状态。没有的设备留空。这些资料可以留到下一航次。</p>
+    <p class="lede">准备阶段安全评估：<b class="${preparationSafety() === '严重' ? 'danger' : ''}">${esc(preparationSafety())}</b>（已填设备全部正常为正常，出现异常为严重）</p>
+    <form class="card" data-form="equipment">
+      ${rows.map((row) => `
+        <div class="equipment-row">
+          <div class="equipment-name">${esc(row.name)}</div>
+          <div class="choice">
+            ${['正常', '异常'].map((status) => `<button type="button" class="${row.status === status ? 'on' : ''}" data-equip-status="${esc(row.id)}" data-value="${status}" ${locked ? 'disabled' : ''}>${status}</button>`).join('')}
+          </div>
+          <div class="grid fields">
+            <label>型号/规格<input name="spec-${esc(row.id)}" value="${esc(row.spec)}" ${locked ? 'disabled' : ''} /></label>
+            <label>${row.unit ? `设定值（${esc(row.unit)}）` : '设定值'}<input name="setpoint-${esc(row.id)}" value="${esc(row.setpoint)}" ${locked ? 'disabled' : ''} /></label>
+            <label>最近检修<input name="service-${esc(row.id)}" value="${esc(row.lastService)}" ${locked ? 'disabled' : ''} /></label>
+            <label>备注<input name="remark-${esc(row.id)}" value="${esc(row.remark)}" ${locked ? 'disabled' : ''} /></label>
+          </div>
+        </div>
+      `).join('')}
+      <button class="btn" type="submit" ${locked ? 'disabled' : ''}>保存</button>
+    </form>
+  `;
+}
+
 function stackView(top) {
   if (top.route === 'vessel') return vesselView();
+  if (top.route === 'equipment') return equipmentView();
   if (top.route === 'time') return timeView();
   if (top.route === 'nodes') return nodesView();
   if (top.route === 'system') return systemView();
@@ -697,11 +944,23 @@ function stackView(top) {
 
 function vesselView() {
   const vessel = state.vessel || {};
+  const locked = ctx.readOnly ? 'disabled' : '';
   return `
     ${header('船舶基础信息')}
+    <p class="lede">记录编号、航次和船舶静态资料可留到下一航次再改。带 * 的项目在开始换油前必须填写。</p>
     <form class="card grid fields" data-form="vessel">
-      ${VESSEL_FIELDS.map(([key, label]) => `<label>${label}<input name="${key}" value="${esc(vessel[key] || '')}" required /></label>`).join('')}
-      <div><button class="btn" type="submit">保存</button></div>
+      ${VESSEL_FIELDS.map(([key, label, unit, options]) => {
+        const required = VESSEL_REQUIRED.includes(key) ? 'required' : '';
+        const value = vessel[key] || '';
+        if (options) {
+          return `<label>${esc(label)}<select name="${key}" ${locked}>
+            <option value="">未选择</option>
+            ${options.map((option) => `<option value="${esc(option)}" ${value === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}
+          </select></label>`;
+        }
+        return `<label>${esc(label)}${unit ? `（${esc(unit)}）` : ''}${VESSEL_REQUIRED.includes(key) ? ' *' : ''}<input name="${key}" value="${esc(value)}" ${locked} ${required} /></label>`;
+      }).join('')}
+      <div><button class="btn" type="submit" ${locked}>保存</button></div>
     </form>
   `;
 }
@@ -734,18 +993,41 @@ function nodeConfig() {
   return { count: 6, names: namesFor(6), times: defaultTimes(6, ctx.session?.formulaParams?.T) };
 }
 
+/** 提交节点设置时的校验：时间不能倒退。 */
+function nodeTimesValid(times) {
+  return times.every((time) => Number.isFinite(time) && time >= 0)
+    && times.every((time, index) => index === 0 || time >= times[index - 1]);
+}
+
 function nodesView() {
   if (!ctx.session?.formulaParams) return `${header('新增填报记录')}<div class="card"><h2>暂时无法进入</h2><p>请先完成换油时间设置。</p></div>`;
   const config = nodeConfig();
-  const locked = ctx.readOnly ? 'disabled' : '';
+  const locked = ctx.readOnly;
+  const ordered = nodeTimesValid(config.times);
   return `
     ${header(ctx.readOnly ? '历史关键节点设置' : '新增填报记录')}
-    <form class="card" data-form="nodes">
-      <label>节点数量（6–12）<input name="count" type="number" min="6" max="12" step="1" value="${config.count}" ${locked} /></label>
-      <div class="grid fields">
-        ${config.names.map((name, index) => `<label>${esc(name)}（小时）<input name="time-${index}" inputmode="decimal" value="${config.times[index] ?? ''}" ${locked} /></label>`).join('')}
+    <p class="lede">前 3 个节点固定为换油前 / 换油中 / 换油后，之后按需添加进江安全节点。节点时间以小时计，后一个不能早于前一个。</p>
+    <form class="card node-form" data-form="nodes">
+      <div class="node-list">
+        ${config.names.map((name, index) => {
+          const isLast = index === config.names.length - 1;
+          return `
+          <div class="node-row${isLast && !locked ? ' has-add' : ''}">
+            <div class="node-index">${index + 1}</div>
+            <div class="node-name">${esc(name)}</div>
+            <input class="node-time" name="time-${index}" inputmode="decimal" value="${esc(config.times[index] ?? '')}" ${locked ? 'disabled' : ''} />
+            <span class="node-unit">h</span>
+            ${isLast && !locked
+              ? `<button type="button" class="node-add-inline" data-node-add="1" ${config.count >= MAX_NODES ? 'disabled' : ''} title="${config.count >= MAX_NODES ? `已到上限 ${MAX_NODES} 个节点` : '添加进江节点'}" aria-label="添加进江节点">＋</button>`
+              : ''}
+          </div>`;
+        }).join('')}
+        ${locked ? '' : `<p class="node-hint">点最后一个节点右侧的＋可以再加一个进江节点，最多 ${MAX_NODES} 个。</p>`}
       </div>
-      <button class="btn" type="submit" ${locked}>${ctx.edit ? '保存' : '继续'}</button>
+      ${ordered ? '' : '<p class="note danger">节点时间需依次递增，请检查设置。</p>'}
+      <div class="node-actions">
+        <button class="btn" type="submit" ${locked || !ordered ? 'disabled' : ''}>${ctx.edit ? '保存' : '继续'}</button>
+      </div>
     </form>
   `;
 }
@@ -791,8 +1073,10 @@ function inspectView() {
   const name = names[index];
   const inspection = session.inspections?.[name] || blankInspection();
   const locked = ctx.readOnly || !!session.inspectionCompletedAt?.[name];
+  const stage = session.stageRecords?.[name] || {};
+  const items = checksFor(index);
   const groups = [];
-  CHECKS.forEach((item) => {
+  items.forEach((item) => {
     const last = groups[groups.length - 1];
     if (!last || last.equipment !== item.equipment) groups.push({ equipment: item.equipment, items: [item] });
     else last.items.push(item);
@@ -801,9 +1085,11 @@ function inspectView() {
   const photoBlock = photo.startsWith('data:')
     ? `<img class="preview" alt="BDN" src="${photo}" />`
     : photo ? '<div class="drop">已保存 BDN 燃油照片</div>' : '<div class="drop">还没有照片</div>';
+  const complete = inspectionComplete(inspection, !!photo, index);
+  const assessment = complete ? riskOf(inspection, name, session) : null;
   return `
     ${header(ctx.readOnly ? '历史设备检查记录' : '设备检查记录')}
-    <p class="lede">${esc(name)} · 第 ${index + 1} / ${names.length} 个节点</p>
+    <p class="lede">${esc(name)} · 第 ${index + 1} / ${names.length} 个节点 · 节点时间 ${esc(formatTime(session.keyNodes.times[index] || 0))}</p>
     <section class="card" style="margin-bottom:16px">
       <h2>BDN 燃油照片</h2>
       <p>全程只留一张。拍过之后，后面的节点不用再拍。</p>
@@ -812,6 +1098,26 @@ function inspectView() {
     </section>
     <form class="grid" data-form="inspect" data-node="${index}">
       ${groups.map((group) => `<section class="card"><h2>${esc(group.equipment)}</h2>${group.items.map((item) => checkControl(item, inspection, locked)).join('')}</section>`).join('')}
+      <section class="card">
+        <h2>阶段记录</h2>
+        <div class="label-line">数据来源</div>
+        <div class="choice">${DATA_SOURCES.map((source) => `<button type="button" class="${stage.dataSource === source ? 'on' : ''}" data-source="${esc(source)}" ${locked ? 'disabled' : ''}>${esc(source)}</button>`).join('')}</div>
+        ${stage.dataSource === '缺失' ? '<p class="note">缺失数据不能按正常处理，本节点低风险会升为中风险。</p>' : ''}
+        <label style="margin-top:16px">本阶段事件
+          <textarea name="events" rows="3" ${locked ? 'disabled' : ''} placeholder="换油、阀门、滤器、报警、故障和处置">${esc(stage.events || '')}</textarea>
+        </label>
+        ${assessment ? `
+          <div class="risk-box">
+            <div class="risk-box-label">本阶段风险等级</div>
+            <div class="risk-box-rank ${assessment.rank}">${esc(assessment.label)} · ${esc(assessment.safety)}</div>
+            <div class="risk-box-label">可能的危险</div>
+            <p>${esc(assessment.hazard)}</p>
+            <div class="risk-box-label">预防或处置</div>
+            <p>${esc(assessment.measure)}</p>
+            <p class="note">上一节点故障：${esc(assessment.previousFault)} · 风险${esc(assessment.closed)}</p>
+          </div>
+        ` : '<p class="note">完成本节点检查后，系统给出风险等级。</p>'}
+      </section>
       <div><button class="btn" type="submit" ${locked ? 'disabled' : ''}>${locked ? '已提交' : '提交'}</button></div>
     </form>
   `;
@@ -830,30 +1136,68 @@ function checkControl(item, inspection, locked) {
   return `<div style="margin-bottom:14px"><div>${esc(item.item)}</div><div class="choice">${item.options.map((option) => `<button type="button" class="${choice === option ? 'on' : ''}" data-choice="${item.key}" data-value="${option}" ${disabled}>${option}</button>`).join('')}</div></div>`;
 }
 
+/**
+ * 平台能力表。Web 端没有相机和 OCR，只有演示样张；
+ * 这些差异必须在页面上写清楚，不能让访客误以为网页也能识别。
+ */
+const PLATFORM_CAPABILITIES = [
+  ['拍摄合格证', '相机直接拍摄', '没有相机权限'],
+  ['从相册选图', '打开系统相册', '不支持'],
+  ['文字识别（OCR）', '设备端 ML Kit 离线识别', '不支持'],
+  ['检测结果', '按表格列位真实抽取', '固定样张，与照片无关'],
+  ['写入换油记录', '识别结果可用于复盘', '不写入，不参与公式'],
+];
+
 function certificateView() {
-  const fields = state.certificateImage ? DEMO_FIELDS : [];
+  const hasDemo = !!state.certificateImage;
+  const fields = hasDemo ? DEMO_FIELDS : [];
   const status = state.scanning
     ? '正在展示样张结果…'
-    : (fields.length ? '这是茂名合格证样张，共 22 项。没有识别这张照片，结果也不写入换油公式。' : '还没有演示结果。选出照片后，这里显示固定样张。');
+    : (fields.length ? '下面是固定样张的 22 项结果，与所选照片无关。' : '还没有演示结果。');
+
   return `
     ${header('拍照扫描')}
-    <p class="lede">拍摄或从相册选择照片。网页这里只做演示，选出照片后展示茂名合格证样张的分析项目和检测结果，不进行实际识别，也不写入换油公式。</p>
-    <div class="split">
-    <section class="card">
-      ${state.certificateImage ? `<img class="preview" alt="已选择的合格证照片" src="${state.certificateImage}" />` : '<div class="drop">选择一张铺平的合格证，四角进入画面，避开反光和遮挡。</div>'}
-      <div class="row" style="margin-top:12px">
-        <button class="btn" type="button" data-pick="camera" ${state.scanning ? 'disabled' : ''}>拍摄</button>
-        <button class="btn ghost" type="button" data-pick="album" ${state.scanning ? 'disabled' : ''}>相册</button>
-        <input id="pick-camera" type="file" accept="image/*" capture="environment" hidden />
-        <input id="pick-album" type="file" accept="image/*" hidden />
+    <div class="notice-platform">
+      <b>网页版没有识别能力</b>
+      <span>本站是静态展示页，没有相机权限，也没有 OCR 引擎，因此<u>无法真正识别合格证</u>。下面展示的是固定样张，用来演示安卓版的界面和字段结构。</span>
+    </div>
+
+    <div class="section-label">平台能力对照</div>
+    <div class="cap-table">
+      <div class="cap-row cap-head">
+        <span>功能</span><span>安卓 App</span><span>网页演示</span>
       </div>
-      <p class="note" id="scan-status">${esc(status)}</p>
-    </section>
-    <section class="paper">
-      <h2>检测结果</h2>
-      <div class="note">不包含质量指标和试验方法</div>
-      ${fields.length ? `<table class="sheet"><tbody>${fields.map((field) => `<tr><td>${esc(field.name)}</td><td>${esc(field.value)}</td></tr>`).join('')}</tbody></table>` : '<p>选择照片后，样张字段会列在这里。</p>'}
-    </section>
+      ${PLATFORM_CAPABILITIES.map(([name, android, web]) => `
+        <div class="cap-row">
+          <span>${esc(name)}</span>
+          <span class="cap-yes">${esc(android)}</span>
+          <span class="${web === '不支持' ? 'cap-no' : 'cap-warn'}">${esc(web)}</span>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="split" style="margin-top:18px">
+      <section class="card">
+        <h2>演示样张</h2>
+        <p>下面是内置的茂名合格证样张。网页只有一个按钮：加载这份样张来预览字段。</p>
+        ${hasDemo ? `<img class="preview" alt="内置合格证样张" src="${state.certificateImage}" />` : '<div class="drop">还没有加载样张</div>'}
+        <div class="row" style="margin-top:12px">
+          <button class="btn" type="button" data-demo="load" ${state.scanning ? 'disabled' : ''}>加载演示样张</button>
+          ${hasDemo ? '<button class="btn ghost" type="button" data-demo="clear">清除</button>' : ''}
+        </div>
+        <p class="note">要真正识别合格证，请在安卓手机上使用「船舶换油助手」App，用相机拍摄或从相册选图。</p>
+        <p class="note" id="scan-status">${esc(status)}</p>
+      </section>
+
+      <section class="paper">
+        <h2>检测结果</h2>
+        <div class="note">安卓版会抽出「分析项目」和「检测结果」两列；这里显示的是固定样张。</div>
+        ${fields.length ? `
+          <table class="sheet"><tbody>
+            ${fields.map((field) => `<tr><td>${esc(field.name)}</td><td>${esc(field.value)}</td></tr>`).join('')}
+          </tbody></table>
+        ` : '<p>加载样张后，这里列出它的 22 项分析项目和检测结果。</p>'}
+      </section>
     </div>
   `;
 }
@@ -892,10 +1236,21 @@ function flowView() {
     <div class="section-label">关键时间节点</div>
     ${names.length ? `<div class="stack">${names.map((name, index) => {
       const done = nodeDone(index, session);
+      const current = !done && index === firstOpenNode(session);
       const accessible = ctx.readOnly || (session.fuelSystem && index <= firstOpenNode(session));
       const at = session.inspectionCompletedAt?.[name];
       const scheduled = dateAfterHours(session.createdAt, times[index] || 0);
-      return `<button class="list-row" data-node="${index}" ${accessible ? '' : 'disabled'}><span class="row-main">${esc(name)}　+${esc(formatTime(times[index] || 0))}<small>计划时间 ${esc(formatDateTimeShort(scheduled))}</small><small>${at ? `填写时间 ${esc(formatDateTimeShort(at))}` : accessible ? '等待填写' : '完成前一节点后开放'}</small></span><span>${done ? '已完成' : accessible ? '填写' : '未开放'}</span></button>`;
+      const nodeState = done ? 'done' : accessible ? 'current' : 'pending';
+      const stateLabel = done ? '已完成' : accessible ? '进行中' : '未完成';
+      return `<button class="list-row node-row-${nodeState}" data-node="${index}" ${accessible ? '' : 'disabled'}>
+        <span class="row-main">
+          <span class="node-title">${esc(name)}</span>
+          <span class="node-state ${nodeState}">${stateLabel}</span>
+          <small>节点时间 +${esc(formatTime(times[index] || 0))} · 计划 ${esc(formatDateTimeShort(scheduled))}</small>
+          <small>${at ? `提交时间 ${esc(formatDateTimeShort(at))}` : accessible ? '等待填写' : '完成前一节点后开放'}</small>
+        </span>
+        <span class="chev">›</span>
+      </button>`;
     }).join('')}</div>` : '<p class="muted">完成关键节点设置后显示</p>'}
   `;
 }
@@ -931,16 +1286,26 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
   const params = session.formulaParams || {};
   const names = session.keyNodes?.names || [];
   const times = session.keyNodes?.times || [];
-  const checks = CHECKS.filter((item) => item.key !== 'b1' && !String(item.item).includes('燃油信息') && !String(item.item).includes('BDN'));
   const nodeRows = names.length ? names.map((name, index) => {
     const submittedAt = session.inspectionCompletedAt?.[name];
     const planned = dateAfterHours(session.createdAt, times[index] || 0);
     return [name, `${formatDateTimeShort(planned)}（+${formatTime(times[index] || 0)}）`, submittedAt ? formatDateTimeShort(submittedAt) : '未记录'];
   }) : [['未记录', '未记录', '未记录']];
+  const equipmentRows = (state.equipment || [])
+    .filter((item) => [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => String(value || '').trim()))
+    .map((item) => [
+      item.name,
+      String(item.setpoint || '').trim() ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}` : '未记录',
+      item.status || '未记录',
+      [item.spec, item.lastService, item.remark].filter((value) => String(value || '').trim()).join('；') || '未记录',
+    ]);
   const blocks = [
     {
       title: '船舶资料',
-      fields: VESSEL_FIELDS.map(([key, label]) => ({ label: label.replace(/（.*）/, ''), value: String(vessel?.[key] || '').trim() || '未记录' })),
+      fields: VESSEL_FIELDS.map(([key, label, unit]) => ({
+        label: unit ? `${label}（${unit}）` : label,
+        value: String(vessel?.[key] || '').trim() || '未记录',
+      })),
     },
     {
       title: '换油计划',
@@ -953,29 +1318,67 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
         ['换油开始时间', formatDateTimeShort(session.createdAt)],
         [completedAt ? '归档时间' : '导出时状态', completedAt ? formatDateTimeShort(completedAt) : '进行中'],
       ].map(([label, value]) => ({ label, value })),
-      table: { columns: ['节点', '计划时间', '提交时间'], rows: nodeRows },
+      tables: [{ columns: ['节点', '计划时间', '提交时间'], rows: nodeRows }],
     },
     {
       title: '燃油系统',
-      table: {
-        columns: ['项目', '记录'],
-        rows: FUEL_QUESTIONS.map(([key, label]) => {
-          const answer = session.fuelSystem?.checklist?.[key];
-          return [label, answer === true ? '是' : answer === false ? '否' : '未记录'];
-        }),
-      },
+      fields: [{ label: '准备阶段安全评估', value: preparationSafety() }],
+      tables: [
+        {
+          title: '设备配置',
+          columns: ['设备', '设定值', '状态', '备注'],
+          rows: equipmentRows.length ? equipmentRows : [['未记录', '未记录', '未记录', '未记录']],
+        },
+        {
+          title: '燃油系统自动化清单',
+          columns: ['项目', '记录'],
+          rows: FUEL_QUESTIONS.map(([key, label]) => {
+            const answer = session.fuelSystem?.checklist?.[key];
+            return [label, answer === true ? '是' : answer === false ? '否' : '未记录'];
+          }),
+        },
+      ],
     },
   ];
   names.forEach((name, index) => {
     const planned = dateAfterHours(session.createdAt, times[index] || 0);
     const submittedAt = session.inspectionCompletedAt?.[name];
+    const stage = session.stageRecords?.[name] || {};
+    const inspection = session.inspections?.[name];
+    // 与本地一致：检查项填完整才生成风险等级，未填完的不按正常处理
+    const risk = inspection && inspectionComplete(inspection, !!session.bdnPhoto, index)
+      ? riskOf(inspection, name, session)
+      : null;
+    const factorRows = !risk
+      ? [['未记录', '未记录', '未记录', '未记录']]
+      : risk.factors.length
+        ? risk.factors.map((factor) => [factor.equipment, factor.title, factor.detail, factor.advice || '未记录'])
+        : [['—', '未发现风险因素', '—', '继续按计划监视。']];
     blocks.push({
       title: name,
       note: `计划时间 ${formatDateTimeShort(planned)} · 提交时间 ${submittedAt ? formatDateTimeShort(submittedAt) : '未记录'}`,
-      table: {
-        columns: ['设备', '检查项目', '记录'],
-        rows: checks.map((item) => [item.equipment, item.item, inspectionText(item, session.inspections?.[name])]),
-      },
+      fields: [
+        { label: '数据来源', value: stage.dataSource || '未记录' },
+        { label: '上个节点故障', value: risk?.previousFault || (index === 0 ? '无' : '未记录') },
+        { label: '阶段事件', value: String(stage.events || '').trim() || '未记录' },
+        { label: '风险等级', value: risk ? risk.label : '未记录' },
+        { label: '安全评价', value: risk ? risk.safety : '未记录' },
+        { label: '可能的危险', value: risk ? risk.hazard : '未记录' },
+        { label: '预防或处置', value: risk ? risk.measure : '未记录' },
+        { label: '风险闭环', value: risk ? risk.closed : '未记录' },
+      ],
+      tables: [
+        {
+          title: risk ? `本阶段风险因素（${risk.factors.length} 项）` : '本阶段风险因素',
+          columns: ['设备', '风险因素', '记录', '处置建议'],
+          rows: factorRows,
+        },
+        {
+          title: '本阶段设备检查记录',
+          columns: ['设备', '检查项目', '记录'],
+          rows: checksFor(index).map((item) => [item.equipment, item.item, inspectionText(item, inspection)]),
+        },
+      ],
     });
   });
   if (!names.length) blocks.push({ title: '节点检查记录', note: '尚未设置关键节点。' });
@@ -990,7 +1393,8 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
 
 function sheetTable(table) {
   if (!table) return '';
-  return `<table class="record-table"><thead><tr>${table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead><tbody>${table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const caption = table.title ? `<p class="record-meta">${esc(table.title)}</p>` : '';
+  return `${caption}<table class="record-table"><thead><tr>${table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr></thead><tbody>${table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 function sheetView() {
@@ -1007,7 +1411,7 @@ function sheetView() {
     <section class="paper record">
       <h2>${esc(current.sheet.title)}</h2>
       <p class="record-meta">状态 ${esc(current.sheet.status)} · 开始于 ${esc(current.sheet.startedAt)} · 导出时间 ${esc(current.sheet.exportedAt)}</p>
-      ${current.sheet.blocks.map((block) => `<h3>${esc(block.title)}</h3>${block.note ? `<p class="record-meta">${esc(block.note)}</p>` : ''}${block.fields ? `<table class="record-table"><tbody>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</tbody></table>` : ''}${sheetTable(block.table)}`).join('')}
+      ${current.sheet.blocks.map((block) => `<h3>${esc(block.title)}</h3>${block.note ? `<p class="record-meta">${esc(block.note)}</p>` : ''}${block.fields ? `<table class="record-table"><tbody>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</tbody></table>` : ''}${(block.tables || []).map(sheetTable).join('')}`).join('')}
       <p class="record-meta">本表只收录已填写的换油过程记录。燃油信息暂不列入。</p>
     </section>
     <div class="sheet-actions"><button type="button" class="btn" data-action="save-sheet" ${saved ? 'disabled' : ''}>${label}</button></div>
@@ -1021,7 +1425,8 @@ function sheetFileName(sheet) {
 }
 
 function downloadSheet(sheet, fileName) {
-  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${block.table ? `<table><tr>${block.table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr>${block.table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table>` : ''}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
+  const tables = (block) => (block.tables || []).map((table) => `${table.title ? `<p>${esc(table.title)}</p>` : ''}<table><tr>${table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr>${table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table>`).join('');
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${tables(block)}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   link.download = fileName;
@@ -1055,19 +1460,48 @@ function riskView() {
   const session = ctx.session;
   if (!session) return `${header(ctx.readOnly ? '历史风险评估' : '当前风险因素')}<p>没有可查看的检查结果。</p>`;
   const names = session.keyNodes?.names || [];
-  const latestIndex = names.reduce((found, nodeName, nodeIndex) => (session.inspections?.[nodeName] ? nodeIndex : found), -1);
+  // 取最近完成的一个节点，草稿不算
+  const latestIndex = names.reduce(
+    (found, nodeName, nodeIndex) => (session.inspectionCompletedAt?.[nodeName] ? nodeIndex : found),
+    -1,
+  );
   const index = ctx.readOnly ? (Number.isInteger(state.riskNode) ? state.riskNode : names.length - 1) : latestIndex;
   const name = names[index] || '';
   const inspection = name ? session.inspections?.[name] : null;
   const risk = inspection ? riskOf(inspection, name, session) : null;
+  const recordedAt = name ? session.inspectionCompletedAt?.[name] : null;
   return `
     ${header(ctx.readOnly ? '历史风险评估' : '当前风险因素')}
     ${ctx.readOnly ? `<div class="chips">${names.map((nodeName, nodeIndex) => `<button type="button" class="${nodeIndex === index ? 'on' : ''}" data-risk-node="${nodeIndex}">${esc(nodeName)}</button>`).join('')}</div>` : ''}
-    <section class="card">
-      <h2>${risk ? esc(risk.label) : '等待节点填写'}</h2>
-      <p>${inspection ? `${esc(name)} 的检查结果记录了 ${risk.factors.length} 项风险因素。` : '填写检查结果后显示。'}</p>
-      ${risk?.factors.length ? `<ul>${risk.factors.map((factor) => `<li>${esc(factor)}</li>`).join('')}</ul>` : ''}
-    </section>
+    ${risk ? `
+      <section class="risk-hero ${risk.rank}">
+        <h2>${esc(risk.label)}</h2>
+        <p>安全评价：${esc(risk.safety)} · 风险${esc(risk.closed)} · R = ${risk.score.toFixed(2)}</p>
+        <p>${esc(name)} 的检查结果记录了 ${risk.factors.length} 项风险因素。</p>
+        ${recordedAt ? `<p class="note">最近更新 ${esc(formatDateTimeShort(recordedAt))}</p>` : ''}
+      </section>
+      <div class="section-label">当前风险因素（${risk.factors.length} 项）</div>
+      ${risk.factors.length ? `<div class="factor-list">${risk.factors.map((factor) => `
+        <div class="factor">
+          <div class="factor-equipment">${esc(factor.equipment)}</div>
+          <div class="factor-title">${esc(factor.title)}</div>
+          <div class="factor-detail">${esc(factor.detail)}</div>
+          ${factor.advice ? `<div class="factor-advice">${esc(factor.advice)}</div>` : ''}
+        </div>
+      `).join('')}</div>` : '<div class="card"><p>本节点各项检查结果均未触发异常条件。</p></div>'}
+      <div class="section-label">危险与处置</div>
+      <section class="card">
+        <h3>可能的危险</h3>
+        <p>${esc(risk.hazard)}</p>
+        <h3>预防或处置</h3>
+        <p>${esc(risk.measure)}</p>
+      </section>
+    ` : `
+      <section class="card">
+        <h2>${inspection ? '风险等级待生成' : '暂无风险结果'}</h2>
+        <p>${inspection ? '完成本节点检查后，系统给出风险等级。' : '完成任一关键节点的检查填写后，当前风险因素将在此更新。'}</p>
+      </section>
+    `}
   `;
 }
 
@@ -1132,28 +1566,24 @@ function startFlow() {
 }
 
 
-function showCertificateDemo(file) {
-  if (state.scanning) return;
-  readFile(file, (image) => {
-    state.scanning = false;
-    state.certificateImage = image;
-    state.certificateFields = DEMO_FIELDS;
-    state.scanMessage = '这是茂名合格证样张，共 22 项。没有识别这张照片，结果也不写入换油公式。';
-    save();
-    render();
-  });
+/**
+ * 加载内置演示样张。网页端刻意不提供真机拍摄/识别入口，
+ * 只用固定样张展现安卓版的字段结构，避免让人误以为网页能识别。
+ */
+function loadDemoCertificate() {
+  state.certificateImage = DEMO_CERT;
+  state.certificateFields = DEMO_FIELDS;
+  state.scanMessage = '下面是固定样张的 22 项结果，与所选照片无关。';
+  save();
+  render();
 }
 
-function captureNumerics() {
-  const form = app.querySelector('[data-form="inspect"]');
-  if (!form || !state.session?.keyNodes) return;
-  const name = state.session.keyNodes.names[Number(form.dataset.node)];
-  const current = state.session.inspections[name] || blankInspection();
-  CHECKS.filter((item) => item.numeric).forEach((item) => {
-    const input = form.querySelector(`[name="num-${item.key}"]`);
-    if (input) current.numericValues[item.key] = input.value;
-  });
-  state.session.inspections[name] = current;
+function clearDemoCertificate() {
+  state.certificateImage = '';
+  state.certificateFields = [];
+  state.scanMessage = '';
+  save();
+  render();
 }
 
 function bind() {
@@ -1203,6 +1633,20 @@ function bind() {
   app.querySelector('[data-action="open-flow"]')?.addEventListener('click', () => {
     if (state.session) openPage('flow');
   });
+  app.querySelector('[data-action="guide"]')?.addEventListener('click', () => {
+    showDialog({
+      title: '了解本应用',
+      message: [
+        '1. 记录航次、船舶静态资料和燃油系统设备配置，这些资料可以留给下一航次再改。',
+        '2. 按航行计划设置关键节点：换油前、换油中、换油后，以及进江安全节点。节点不少于 6 个，可在换油后之后直接添加。',
+        '3. 每个节点记录设备参数、数据来源和本阶段事件。缺失数据不能按正常处理。',
+        '4. 上一节点的故障还没解决时，本节点按高风险提示，并给出处置方向。',
+        '5. 每个节点提交后自动生成风险等级、可能的危险和预防措施。',
+        '6. 到理论结束时间后进入历史记录，记录表按阶段保留风险因素和检查记录，供船员和船公司复盘。',
+      ].join('\n'),
+      buttons: [{ text: '知道了', action: 'close' }],
+    });
+  });
   app.querySelector('[data-action="about"]')?.addEventListener('click', () => {
     showDialog({
       title: '关于船舶换油助手',
@@ -1224,7 +1668,7 @@ function bind() {
   app.querySelector('[data-action="clear-all"]')?.addEventListener('click', () => {
     showDialog({
       title: '清除所有数据',
-      message: '将删除船舶基础信息、进行中的换油流程及其照片，以及全部换油历史记录。此操作不可撤销。',
+      message: '将删除船舶基础信息、设备配置、进行中的换油流程及其照片，以及全部换油历史记录。此操作不可撤销。',
       buttons: [
         { text: '取消', ghost: true, action: 'close' },
         { text: '确认清除', danger: true, action: 'clear-all' },
@@ -1242,20 +1686,51 @@ function bind() {
       ],
     });
   });
-  app.querySelector('[data-pick="camera"]')?.addEventListener('click', () => app.querySelector('#pick-camera')?.click());
-  app.querySelector('[data-pick="album"]')?.addEventListener('click', () => app.querySelector('#pick-album')?.click());
-  app.querySelectorAll('#pick-camera, #pick-album').forEach((input) => {
-    input.addEventListener('change', () => {
-      const file = input.files?.[0];
-      input.value = '';
-      if (file) showCertificateDemo(file);
-    });
-  });
+  app.querySelector('[data-demo="load"]')?.addEventListener('click', loadDemoCertificate);
+  app.querySelector('[data-demo="clear"]')?.addEventListener('click', clearDemoCertificate);
   app.querySelector('[data-form="vessel"]')?.addEventListener('submit', (event) => {
     event.preventDefault();
     state.vessel = Object.fromEntries(new FormData(event.target).entries());
     save();
     back();
+  });
+  app.querySelector('[data-form="equipment"]')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (ctx.readOnly) return;
+    const data = Object.fromEntries(new FormData(event.target).entries());
+    state.equipment = (state.equipment || blankEquipment()).map((row) => ({
+      ...row,
+      spec: String(data[`spec-${row.id}`] ?? row.spec ?? '').trim(),
+      setpoint: String(data[`setpoint-${row.id}`] ?? row.setpoint ?? '').trim(),
+      lastService: String(data[`service-${row.id}`] ?? row.lastService ?? '').trim(),
+      remark: String(data[`remark-${row.id}`] ?? row.remark ?? '').trim(),
+    }));
+    save();
+    showDialog({ title: '已保存', message: '设备配置已保存到本机，可留到下一航次再改。', buttons: [{ text: '知道了', action: 'close' }] });
+  });
+  app.querySelectorAll('[data-equip-status]').forEach((node) => {
+    node.addEventListener('click', () => {
+      if (ctx.readOnly || node.disabled) return;
+      const id = node.dataset.equipStatus;
+      const value = node.dataset.value;
+      state.equipment = (state.equipment || blankEquipment()).map((row) => (
+        row.id === id ? { ...row, status: row.status === value ? '' : value } : row
+      ));
+      // 先记住输入框里已填但还没保存的内容，避免重绘丢数据
+      const form = app.querySelector('[data-form="equipment"]');
+      if (form) {
+        const data = Object.fromEntries(new FormData(form).entries());
+        state.equipment = state.equipment.map((row) => ({
+          ...row,
+          spec: String(data[`spec-${row.id}`] ?? row.spec ?? '').trim(),
+          setpoint: String(data[`setpoint-${row.id}`] ?? row.setpoint ?? '').trim(),
+          lastService: String(data[`service-${row.id}`] ?? row.lastService ?? '').trim(),
+          remark: String(data[`remark-${row.id}`] ?? row.remark ?? '').trim(),
+        }));
+      }
+      save();
+      render();
+    });
   });
   app.querySelector('[data-form="time"]')?.addEventListener('submit', (event) => {
     event.preventDefault();
@@ -1278,28 +1753,45 @@ function bind() {
     save();
     advance('nodes');
   });
-  app.querySelector('[data-form="nodes"] [name="count"]')?.addEventListener('change', (event) => {
-    if (ctx.readOnly) return;
-    const count = Math.min(MAX_NODES, Math.max(MIN_NODES, Number(event.target.value) || MIN_NODES));
-    const fallback = defaultTimes(count, ctx.session.formulaParams.T);
-    const previous = nodeConfig().times || [];
+  /**
+   * 从节点表单读回当前编辑内容，供增减节点重新渲染时保留已填时间。
+   */
+  const readNodeDraft = () => {
+    const form = app.querySelector('[data-form="nodes"]');
+    const config = nodeConfig();
+    if (!form) return { count: config.count, names: namesFor(config.count), times: [...config.times] };
+    const times = config.names.map((_, index) => {
+      const field = form.querySelector(`[name="time-${index}"]`);
+      const value = field ? Number(field.value) : Number.NaN;
+      return Number.isFinite(value) ? value : (config.times[index] ?? 0);
+    });
+    return { count: config.count, names: namesFor(config.count), times };
+  };
+
+  app.querySelector('[data-node-add]')?.addEventListener('click', (event) => {
+    if (ctx.readOnly || event.currentTarget.disabled) return;
+    const draft = readNodeDraft();
+    if (draft.count >= MAX_NODES) return;
+    const count = draft.count + 1;
+    const next = defaultTimes(count, ctx.session.formulaParams.T);
     state.nodeDraft = {
       count,
       names: namesFor(count),
-      times: Array.from({ length: count }, (_, index) => previous[index] ?? fallback[index]),
+      // 新节点继承最后一个节点的时间，不打断已填的顺序
+      times: Array.from({ length: count }, (_, index) => (
+        index < draft.count ? draft.times[index] : draft.times[draft.count - 1] ?? next[index]
+      )),
     };
     render();
   });
+
   app.querySelector('[data-form="nodes"]')?.addEventListener('submit', (event) => {
     event.preventDefault();
     if (ctx.readOnly) return;
-    const count = Math.min(MAX_NODES, Math.max(MIN_NODES, Number(new FormData(event.target).get('count')) || MIN_NODES));
+    const draft = readNodeDraft();
+    const count = Math.min(MAX_NODES, Math.max(MIN_NODES, draft.count));
     const names = namesFor(count);
-    const fallback = defaultTimes(count, state.session.formulaParams.T);
-    const times = names.map((_, index) => {
-      const field = event.target.querySelector(`[name="time-${index}"]`);
-      return field ? Number(field.value || 0) : fallback[index];
-    });
+    const times = draft.times.slice(0, count);
     if (times.some((time) => !Number.isFinite(time) || time < 0)) {
       showDialog({ title: '时间不正确', message: '每个节点都要填写不小于 0 的小时数。', buttons: [{ text: '知道了', action: 'close' }] });
       return;
@@ -1349,15 +1841,51 @@ function bind() {
       render();
     });
   });
+  /** 把检查表单里的数值和阶段事件写回会话。 */
+  function captureInspectForm(index) {
+    const form = app.querySelector('[data-form="inspect"]');
+    const name = state.session.keyNodes.names[index];
+    if (!form) return name;
+    const inspection = state.session.inspections[name] || blankInspection();
+    checksFor(index).filter((item) => item.numeric).forEach((item) => {
+      const input = form.querySelector(`[name="num-${item.key}"]`);
+      if (input) inspection.numericValues[item.key] = input.value.trim();
+    });
+    state.session.inspections[name] = inspection;
+    const events = form.querySelector('[name="events"]');
+    state.session.stageRecords = state.session.stageRecords || {};
+    state.session.stageRecords[name] = {
+      ...(state.session.stageRecords[name] || {}),
+      ...(events ? { events: events.value } : {}),
+    };
+    return name;
+  }
+
+  app.querySelectorAll('[data-source]').forEach((node) => {
+    node.addEventListener('click', () => {
+      if (ctx.readOnly || node.disabled) return;
+      const index = Number(app.querySelector('[data-form="inspect"]').dataset.node);
+      const name = captureInspectForm(index);
+      state.session.stageRecords = state.session.stageRecords || {};
+      const current = state.session.stageRecords[name] || {};
+      state.session.stageRecords[name] = {
+        ...current,
+        dataSource: current.dataSource === node.dataset.source ? undefined : node.dataset.source,
+      };
+      save();
+      render();
+    });
+  });
+
   app.querySelectorAll('[data-choice]').forEach((node) => {
     node.addEventListener('click', () => {
       if (ctx.readOnly || node.disabled) return;
-      captureNumerics();
       const index = Number(app.querySelector('[data-form="inspect"]').dataset.node);
-      const name = state.session.keyNodes.names[index];
+      const name = captureInspectForm(index);
       if (state.session.inspectionCompletedAt?.[name]) return;
       const item = CHECKS.find((check) => check.key === node.dataset.choice);
       const current = state.session.inspections[name] || blankInspection();
+      if (!item) return;
       if (item.numeric) {
         state.session.inspections[name] = {
           ...current,
@@ -1377,13 +1905,10 @@ function bind() {
     const index = Number(event.target.dataset.node);
     const name = state.session.keyNodes.names[index];
     if (state.session.inspectionCompletedAt?.[name]) return;
+    captureInspectForm(index);
     const inspection = state.session.inspections[name] || blankInspection();
-    CHECKS.filter((item) => item.numeric).forEach((item) => {
-      inspection.numericValues[item.key] = event.target.querySelector(`[name="num-${item.key}"]`).value.trim();
-    });
-    state.session.inspections[name] = inspection;
     save();
-    if (!inspectionComplete(inspection, !!state.session.bdnPhoto)) {
+    if (!inspectionComplete(inspection, !!state.session.bdnPhoto, index)) {
       showDialog({ title: '检查项目未完成', message: '请先留下 BDN 照片，并填完本节点的每一项。', buttons: [{ text: '知道了', action: 'close' }] });
       return;
     }
