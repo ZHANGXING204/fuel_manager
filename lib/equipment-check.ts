@@ -102,6 +102,7 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     item: '压力',
     inputType: 'numeric',
     unit: 'MPa',
+    deviation: true,
   },
   {
     key: 'a11',
@@ -109,6 +110,7 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     item: '压力',
     inputType: 'numeric',
     unit: 'MPa',
+    deviation: true,
   },
   {
     key: 'a22',
@@ -123,6 +125,7 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     item: '温度（输入参数，温度或黏度）',
     inputType: 'numeric',
     unit: '℃',
+    deviation: true,
   },
   {
     key: 'a5',
@@ -213,6 +216,30 @@ export const DEVIATION_SPECS: Record<string, DeviationSpec> = {
     measuredLabel: '实际转速',
     referenceLabel: '正常营运转速',
   },
+  // 供应泵、循环泵、加热器：文档只写「偏离正常值 a15/a16/a18=-0.1」，
+  // 未给出具体百分比。这里沿用文档对温度和压力类项通用的 ±10%，
+  // 正常值取设备配置里的设定值，缺配置时不判定。
+  a10: {
+    tolerancePercent: 10,
+    referenceFrom: 'supply-pump',
+    unit: 'MPa',
+    measuredLabel: '实际出口压力',
+    referenceLabel: '正常出口压力 SP1/SP2',
+  },
+  a11: {
+    tolerancePercent: 10,
+    referenceFrom: 'circ-pump',
+    unit: 'MPa',
+    measuredLabel: '实际出口压力',
+    referenceLabel: '正常出口压力 CP1/CP2',
+  },
+  a12: {
+    tolerancePercent: 10,
+    referenceFrom: 'heater',
+    unit: '℃',
+    measuredLabel: '实际温度或黏度',
+    referenceLabel: '正常出口温度 Ht1',
+  },
 };
 
 export interface DeviationResult {
@@ -285,6 +312,10 @@ const DEVIATION_FLAG_SEMANTICS: Record<string, 'deviated' | 'acceptable'> = {
   a3: 'deviated',
   a8: 'deviated',
   a20: 'acceptable',
+  // 供应泵 / 循环泵 / 加热器：true 表示偏离
+  a10: 'deviated',
+  a11: 'deviated',
+  a12: 'deviated',
 };
 
 /**
@@ -582,10 +613,13 @@ export function isInspectionComplete(
     'a9',
     'a19',
   ];
-  // 普通数值项：数值和“正常/偏离”都要人工录。
-  const numericKeys = ['a10', 'a11', 'a12'] as const;
+  // 普通数值项：需同时录数值和“正常/偏离”。目前没有这类项了。
+  const numericKeys: string[] = [];
   // 与正常值比较的项：只要求填实测值，是否偏离由公式算。
-  const deviationKeys: string[] = ['a3', 'a8', ...(stageOne ? ['a20'] : [])];
+  const deviationKeys: string[] = [
+    'a3', 'a8', 'a10', 'a11', 'a12',
+    ...(stageOne ? ['a20'] : []),
+  ];
   // 单选项必须由用户显式作答，不能使用风险计算的布尔默认值代替。
   const choicesOk = choiceKeys.every(
     (k) => (inspection.choiceValues[k] ?? '').trim() !== '',

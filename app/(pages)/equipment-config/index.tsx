@@ -85,11 +85,15 @@ export default function EquipmentConfigScreen() {
               onChange={(spec) => update(row.id, { spec })}
             />
             <Field
-              label={row.unit ? `设定值（${row.unit}）` : '设定值'}
+              label="设定值"
               value={row.setpoint}
               editing={editing}
               onChange={(setpoint) => update(row.id, { setpoint })}
             />
+            <View className="mt-3">
+              <Text className="text-text-secondary text-xs mb-1">参数单位</Text>
+              <Text className="text-text text-sm">{row.unit || '—'}</Text>
+            </View>
             <Field
               label="最近检修"
               value={row.lastService}

@@ -567,7 +567,10 @@ export default function StepsScreen() {
    * 缺正常值就没有判定依据，不能按正常放过去，所以在提交闸口拦住。
    * 这里不改进 isInspectionComplete，避免历史记录被判成未完成。
    */
-  const unresolvedDeviations = (['a3', 'a8', ...(currentIdx === 0 ? ['a20'] : [])] as string[])
+  const unresolvedDeviations = ([
+    'a3', 'a8', 'a10', 'a11', 'a12',
+    ...(currentIdx === 0 ? ['a20'] : []),
+  ] as string[])
     .filter(
       (key) =>
         (inspection?.numericValues?.[key] ?? '').trim() !== ''
