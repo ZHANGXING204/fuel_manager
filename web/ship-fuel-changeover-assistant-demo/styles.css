@@ -659,6 +659,114 @@ textarea {
   border-radius: var(--radius);
   background: #f7fafc;
 }
+
+/* ---------- 偏差项录入（实测值 + 只读正常值） ---------- */
+.dev-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.dev-cell { min-width: 0; }
+.dev-label {
+  color: var(--muted);
+  font-size: 16px;
+  margin-bottom: 6px;
+}
+.dev-lock {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: #eef2f6;
+  color: #6b7785;
+  font-size: 13px;
+}
+.dev-input {
+  display: flex;
+  align-items: stretch;
+  border: 1.5px solid #5c5c5c;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: #ffffff;
+  min-height: 50px;
+}
+.dev-input input {
+  flex: 1;
+  border: 0 !important;
+  margin: 0 !important;
+  min-height: 46px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+}
+.dev-input > span {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-left: 1px solid var(--line);
+  background: #f8fafc;
+  color: var(--muted);
+  font-size: 16px;
+}
+.dev-input.readonly {
+  border-color: var(--line);
+  background: #f2f6fa;
+}
+.dev-input.readonly .dev-ref {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-left: 0;
+  background: transparent;
+  font-size: 20px;
+  color: #121212;
+}
+.dev-verdict {
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 17px;
+}
+.dev-verdict.ok { background: rgba(31,143,95,0.10); color: #16794f; border: 1px solid #1f8f5f; }
+.dev-verdict.bad { background: rgba(214,69,69,0.10); color: #b42318; border: 1px solid #d64545; }
+.dev-verdict.warn { background: #fff4d6; color: #8a6207; border: 1px solid #c48a12; }
+.dev-hint { color: var(--muted); font-size: 16px; margin-top: 4px; }
+
+/* ---------- BDN 硫含量判定 ---------- */
+.sulfur-card {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: #f2f6fa;
+}
+.sulfur-title { color: var(--muted); font-size: 16px; }
+.sulfur-verdict {
+  margin-top: 4px;
+  font-size: 24px;
+}
+.sulfur-detail {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1.5;
+}
+.sulfur-alert {
+  margin-top: 6px;
+  color: #b42318;
+  font-size: 16px;
+  line-height: 1.5;
+}
+.sulfur-card.ok { background: rgba(31,143,95,0.10); border-color: #1f8f5f; }
+.sulfur-card.ok .sulfur-verdict { color: #16794f; }
+.sulfur-card.bad { background: rgba(214,69,69,0.10); border-color: #d64545; }
+.sulfur-card.bad .sulfur-verdict { color: #b42318; }
+.sulfur-card.warn { background: #fff4d6; border-color: #c48a12; }
+.sulfur-card.warn .sulfur-verdict { color: #8a6207; }
+
+@media (max-width: 960px) {
+  .dev-row { grid-template-columns: 1fr; }
+}
 .risk-box-label { color: var(--muted); font-size: 16px; margin-top: 10px; }
 .risk-box-label:first-child { margin-top: 0; }
 .risk-box-rank { font-size: 24px; margin-top: 4px; }

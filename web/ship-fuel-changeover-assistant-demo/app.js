@@ -54,6 +54,7 @@ const EQUIPMENT_TEMPLATE = [
   ['piping', '供回油管路', ''],
   ['valve', '三通阀', '℃'],
   ['sensor', '温度/压力/黏度传感器', ''],
+  ['engine-speed', '主机转速参考', 'r/min'],
   ['engine-pump', '主机燃油泵', 'MPa'],
   ['injector', '喷油器', ''],
   ['hp-pipe', '高压油管', ''],
@@ -75,18 +76,18 @@ const FUEL_QUESTIONS = [
 const CHECKS = [
   { key: 'b2', equipment: '沉淀柜', item: '是否有大量沉淀', options: ['无', '有'] },
   { key: 'a2', equipment: '分油机', item: '是否堵塞或跑油', options: ['正常', '故障'] },
-  { key: 'a3', equipment: '日用柜', item: '出口温度', unit: '℃', numeric: true },
-  { key: 'a20', equipment: '三通阀', item: '温度（是否在合适温度下操作）', options: ['是', '否'], firstOnly: true },
+  { key: 'a3', equipment: '日用柜', item: '出口温度', unit: '℃', numeric: true, deviation: true },
+  { key: 'a20', equipment: '三通阀', item: '温度（是否在合适温度下操作）', unit: '℃', numeric: true, deviation: true, firstOnly: true },
   { key: 'a21', equipment: '三通阀', item: '转换速度', options: ['缓慢', '一般', '较快'], firstOnly: true },
   { key: 'a4', equipment: '滤器', item: '是否堵塞（压差过高）', options: ['正常', '堵塞'] },
-  { key: 'a10', equipment: '供应泵', item: '压力', unit: 'MPa', numeric: true },
-  { key: 'a11', equipment: '循环泵', item: '压力', unit: 'MPa', numeric: true },
+  { key: 'a10', equipment: '供应泵', item: '压力', unit: 'MPa', numeric: true, deviation: true },
+  { key: 'a11', equipment: '循环泵', item: '压力', unit: 'MPa', numeric: true, deviation: true },
   { key: 'a22', equipment: '加热器', item: '操作（是否停止加热）', options: ['是', '否'] },
-  { key: 'a12', equipment: '加热器', item: '温度（输入参数，温度或黏度）', unit: '℃', numeric: true },
+  { key: 'a12', equipment: '加热器', item: '温度（输入参数，温度或黏度）', unit: '℃', numeric: true, deviation: true },
   { key: 'a5', equipment: '精滤器', item: '是否堵塞', options: ['是', '否'] },
   { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '漏油', '气穴'] },
   { key: 'a7', equipment: '主机', item: '排气温度（即使一缸有问题也要记录）', options: ['正常', '不正常'] },
-  { key: 'a8', equipment: '主机', item: '转速（偏离 ±5%）', options: ['正常', '偏离'] },
+  { key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, deviation: true, note: '偏离 ±5%' },
   { key: 'a9', equipment: '主机', item: '负荷（下降 10%）', options: ['正常', '下降'] },
   { key: 'a19', equipment: '传感器', item: '温度/压力/黏度/压差是否报警', options: ['正常', '报警'] },
 ];
@@ -135,12 +136,17 @@ function load() {
       parsed.certificateFields = [];
       parsed.scanMessage = '';
       parsed.savedSheets = parsed.savedSheets && typeof parsed.savedSheets === 'object' ? parsed.savedSheets : {};
-      parsed.equipment = Array.isArray(parsed.equipment) && parsed.equipment.length ? parsed.equipment : blankEquipment();
-      if (parsed.demoVersion !== 5) return demoState();
+      // 设备清单以当前模板为准，只把用户填过的值覆盖上去，
+      // 这样模板新增的设备（如主机转速参考）能出现在已保存的会话里。
+      const savedEquip = Array.isArray(parsed.equipment) ? parsed.equipment : [];
+      const savedById = new Map(savedEquip.map((row) => [row.id, row]));
+      parsed.equipment = blankEquipment().map((row) => ({ ...row, ...(savedById.get(row.id) || {}) }));
+      // 旧版本（含预置演示数据）一律丢弃，回到空白初始状态
+      if (parsed.demoVersion !== 6) return seed();
       return parsed;
     }
   } catch { /* empty store */ }
-  return demoState();
+  return seed();
 }
 
 function save() {
@@ -178,11 +184,12 @@ function seed() {
     session: null,
     history: [],
     savedSheets: {},
-    certificateFields: [],
-    certificateImage: '',
+    // 只预设拍照扫描的演示样张，其他数据一律留空由用户自己填
+    certificateFields: DEMO_FIELDS,
+    certificateImage: DEMO_CERT,
     tab: 'home',
     stack: [],
-    demoVersion: 5,
+    demoVersion: 6,
   };
 }
 
@@ -207,6 +214,19 @@ function demoSvg(title, lines) {
 
 const DEMO_CERT = demoSvg('茂名石化柴油合格证', ['样品名称 0号车用柴油', '船名 远航 07', '共 22 项检测结果', '网页演示样张']);
 const DEMO_BDN = demoSvg('BDN 燃油单据', ['船名 远航 07', 'IMO 9876543', '低硫柴油 8 t', '网页演示照片']);
+
+/**
+ * 演示用的 BDN 识别结果。
+ * 硫含量按合格证「检测结果」列的口径给 2.1 mg/kg，判定为合格。
+ */
+const DEMO_BDN_FIELDS = [
+  { name: 'BDN编号', value: 'NO-2026-0116' },
+  { name: '燃油批次', value: 'MPGC026011601L1' },
+  { name: '燃油种类', value: '0号车用柴油(VI)' },
+  { name: '硫含量', value: '2.1' },
+  { name: '密度', value: '831.0' },
+  { name: '闪点', value: '67.0' },
+];
 
 const DEMO_VESSEL = {
   recordNo: 'RC-2026-1213-01',
@@ -250,29 +270,43 @@ function demoEquipment() {
     'fine-filter': { spec: '精滤器 10 μm', setpoint: '', status: '正常', lastService: '2026-12-08', remark: '换油后更换滤芯' },
     valve: { spec: '气动三通阀', setpoint: '120', status: '正常', lastService: '2026-10-12', remark: '' },
     sensor: { spec: '温度/压力/黏度', setpoint: '', status: '正常', lastService: '2026-11-15', remark: '' },
+    'engine-speed': { spec: '主机额定转速', setpoint: '78', status: '正常', lastService: '2026-11-15', remark: '正常营运转速' },
     alarm: { spec: '主机报警系统', setpoint: '', status: '正常', lastService: '2026-11-15', remark: '' },
   };
   return blankEquipment().map((row) => ({ ...row, ...(filled[row.id] || {}) }));
 }
 
 function demoInspection(index) {
+  // 数值贴近设备配置的设定值，保证演示数据判定为正常
   const numbers = {
-    a3: ['46.2', '51.8', '57.4', '60.6', '63.1', '65.8'],
-    a10: ['0.46', '0.44', '0.42', '0.41', '0.40', '0.39'],
-    a11: ['0.40', '0.39', '0.38', '0.37', '0.36', '0.35'],
-    a12: ['91', '86', '79', '73', '68', '64'],
+    a3: ['85.5', '84.8', '86.1', '85.2', '84.6', '85.9'],
+    a10: ['0.46', '0.45', '0.44', '0.45', '0.46', '0.45'],
+    a11: ['0.39', '0.38', '0.37', '0.38', '0.39', '0.38'],
+    a12: ['136', '135', '134', '135', '136', '135'],
+    a8: ['78', '78.5', '77.5', '78', '78.3', '77.8'],
+    a20: ['120', '119', '121', '120', '119', '121'],
   };
   const choices = {
-    b2: '无', a2: '正常', a3: '正常', a20: '是', a21: '一般', a4: '正常',
-    a10: '正常', a11: '正常', a22: '是', a12: '正常', a5: '否', a6: '正常',
-    a7: '正常', a8: '正常', a9: '正常', a19: '正常',
+    b2: '无', a2: '正常', a21: '一般', a4: '正常',
+    a22: '是', a5: '否', a6: '正常',
+    a7: '正常', a9: '正常', a19: '正常',
   };
   let inspection = blankInspection();
-  checksFor(index).forEach((item) => {
-    inspection = applyChoice(inspection, item, choices[item.key]);
-    if (item.numeric) inspection.numericValues[item.key] = numbers[item.key][index] || numbers[item.key][0];
+  // 演示数据的参考值直接取自演示设备配置，避免依赖 state 的初始化顺序
+  const demoEquip = demoEquipment();
+  Object.entries(DEVIATION_SPECS).forEach(([key, spec]) => {
+    const equip = demoEquip.find((row) => row.id === spec.referenceFrom);
+    if (equip?.setpoint) inspection.referenceValues[key] = equip.setpoint;
   });
-  return inspection;
+  checksFor(index).forEach((item) => {
+    if (item.deviation) {
+      inspection.numericValues[item.key] = numbers[item.key][index] || numbers[item.key][0];
+      return;
+    }
+    inspection = applyChoice(inspection, item, choices[item.key]);
+    if (item.numeric) inspection.numericValues[item.key] = numbers[item.key]?.[index] || numbers[item.key]?.[0];
+  });
+  return applyDerivedFlags(inspection);
 }
 
 /** 演示用的阶段记录：数据来源和本阶段事件。 */
@@ -336,43 +370,6 @@ function demoClock(hour) {
   return date;
 }
 
-function demoState() {
-  // 当前流程只提交了前两个节点，其余待填，用来展示三种节点状态。
-  const current = demoSession(demoClock(8).toISOString(), DEMO_BDN, 2);
-  const archivedStart = new Date(demoClock(8).getTime() - 2 * 86400000);
-  const archived = demoSession(archivedStart.toISOString(), 'saved', 6);
-  const completedAt = new Date(archivedStart.getTime() + 12 * 3600000).toISOString();
-  const lastName = archived.keyNodes.names[archived.keyNodes.names.length - 1];
-  const risk = riskOf(archived.inspections[lastName], lastName, archived);
-  return {
-    vessel: { ...DEMO_VESSEL },
-    equipment: demoEquipment(),
-    session: current,
-    history: [{
-      id: archived.createdAt,
-      shipName: DEMO_VESSEL.shipName,
-      startedAt: archived.createdAt,
-      completedAt,
-      t: archived.formulaParams.T,
-      risk: `当前风险等级：${risk.label.replace('风险', '')}`,
-      session: archived,
-    }],
-    savedSheets: {
-      [archived.createdAt]: {
-        fileName: '换油记录-远航 07-演示.html',
-        savedAt: completedAt,
-        uploadStatus: 'uploaded',
-      },
-    },
-    certificateFields: [],
-    certificateImage: DEMO_CERT,
-    tab: 'home',
-    stack: [],
-    demoVersion: 5,
-    demoFresh: true,
-  };
-}
-
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -413,7 +410,151 @@ function vesselReady() {
 }
 
 function blankInspection() {
-  return { choiceValues: {}, numericValues: {}, flags: {} };
+  return { choiceValues: {}, numericValues: {}, flags: {}, referenceValues: {} };
+}
+
+/**
+ * 需要与「正常值」比较才能判定的项。
+ * 正常值不写死，统一取设备配置里的设定值，缺配置就不判定。
+ */
+const DEVIATION_SPECS = {
+  a3: { tolerancePercent: 10, referenceFrom: 'service-tank', unit: '℃',
+        measuredLabel: '实测出口温度', referenceLabel: '正常出口温度 FOTK_T' },
+  a20: { tolerancePercent: 10, referenceFrom: 'valve', unit: '℃',
+         measuredLabel: '实测操作温度', referenceLabel: '合适操作温度 SW_T1' },
+  a8: { tolerancePercent: 5, referenceFrom: 'engine-speed', unit: 'r/min',
+        measuredLabel: '实际转速', referenceLabel: '正常营运转速' },
+  a10: { tolerancePercent: 10, referenceFrom: 'supply-pump', unit: 'MPa',
+         measuredLabel: '实测出口压力', referenceLabel: '正常出口压力 SP1/SP2' },
+  a11: { tolerancePercent: 10, referenceFrom: 'circ-pump', unit: 'MPa',
+         measuredLabel: '实测出口压力', referenceLabel: '正常出口压力 CP1/CP2' },
+  a12: { tolerancePercent: 10, referenceFrom: 'heater', unit: '℃',
+         measuredLabel: '实测温度或黏度', referenceLabel: '正常出口温度 Ht1' },
+};
+
+/** 偏差项的布尔语义：a3/a8/a10/a11/a12 的 true 表示偏离，a20 的 true 表示温度合适。 */
+const DEVIATION_FLAG_SEMANTICS = {
+  a3: 'deviated', a8: 'deviated', a10: 'deviated', a11: 'deviated', a12: 'deviated',
+  a20: 'acceptable',
+};
+
+/** 读一个数值录入。空、非数、负值一律视为没填。 */
+function parseNumericInput(text) {
+  const raw = String(text ?? '').trim().replace(/[,，]/g, '');
+  if (!raw) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/**
+ * 按公式算偏差：|(实测 − 正常) / 正常| 超过容许值即为偏离。
+ * 留 1e-9 余量，避免 81.9/78 这类刚好等于 ±5% 的值被浮点误差判成偏离。
+ */
+function computeDeviation(key, measuredText, referenceText) {
+  const spec = DEVIATION_SPECS[key];
+  if (!spec) return null;
+  const measured = parseNumericInput(measuredText);
+  const reference = parseNumericInput(referenceText);
+  if (measured === null || reference === null || reference <= 0) return null;
+  const ratio = (measured - reference) / reference;
+  const percent = ratio * 100;
+  return {
+    measured, reference, ratio, percent,
+    tolerancePercent: spec.tolerancePercent,
+    deviated: Math.abs(percent) - spec.tolerancePercent > 1e-9,
+  };
+}
+
+/** 偏差的一句话说明。 */
+function describeDeviation(key, result) {
+  const spec = DEVIATION_SPECS[key];
+  const unit = spec?.unit ?? '';
+  const direction = result.percent > 0 ? '偏高' : result.percent < 0 ? '偏低' : '无偏差';
+  const within = result.deviated ? `超出 ±${result.tolerancePercent}%` : `在 ±${result.tolerancePercent}% 内`;
+  return `记录 ${result.measured}${unit} / 正常 ${result.reference}${unit}，${direction} ${Math.abs(result.percent).toFixed(1)}%（${within}）`;
+}
+
+/** 按设备配置的设定值补全参考值，缺配置的项保持空白。 */
+function resolveReference(inspection, key) {
+  const stored = String(inspection?.referenceValues?.[key] ?? '').trim();
+  if (stored) return stored;
+  const fromEquipment = DEVIATION_SPECS[key]?.referenceFrom;
+  if (!fromEquipment) return '';
+  // 初始化演示数据时 state 可能还没赋值，这里要容错
+  const list = (typeof state !== 'undefined' && state?.equipment) || [];
+  const equip = list.find((item) => item.id === fromEquipment);
+  return String(equip?.setpoint ?? '').trim();
+}
+
+/** 用公式结果覆盖偏差项的布尔值，参考值和实测值都填了才算。 */
+function applyDerivedFlags(inspection) {
+  const next = {
+    choiceValues: { ...inspection.choiceValues },
+    numericValues: { ...inspection.numericValues },
+    flags: { ...inspection.flags },
+    referenceValues: { ...inspection.referenceValues },
+  };
+  Object.entries(DEVIATION_FLAG_SEMANTICS).forEach(([key, semantics]) => {
+    const reference = resolveReference(inspection, key);
+    if (reference) next.referenceValues[key] = reference;
+    const result = computeDeviation(key, inspection.numericValues?.[key], reference);
+    if (!result) return;
+    const flag = semantics === 'deviated' ? result.deviated : !result.deviated;
+    next.flags[key] = flag;
+    next.choiceValues[key] = result.deviated
+      ? `偏离（${result.percent.toFixed(1)}%）`
+      : '正常';
+  });
+  return next;
+}
+
+/**
+ * 硫含量合规判定：只判硫含量，不大于限值为合格。
+ * 限值 10 对应合格表表格上的 mg/kg 口径。
+ */
+const SULFUR_LIMIT = 10;
+
+/** 判断某个文字是否指向硫含量，容忍 OCR 残缺（硫含／、硫 含 等）。 */
+function isSulfurLabel(text) {
+  const t = String(text ?? '').replace(/\s+/g, '');
+  if (!t) return false;
+  if (t.includes('硫化') || t.includes('硫醇') || t.includes('硫酸')) return false;
+  return t.includes('硫') && t.includes('含');
+}
+
+/** 解析硫含量数值。含中文或标准号一律视为读不到，不猜。 */
+function parseSulfurValue(raw) {
+  const text = String(raw ?? '').trim();
+  if (!text) return null;
+  if (/[\u4e00-\u9fa5]/.test(text)) return null;
+  if (/gbt|gb\s*\/\s*t|astm|iso|en\s*\d/i.test(text)) return null;
+  const cleaned = text
+    .replace(/[<>≤≥~约＝=]/g, '')
+    .replace(/[,，]/g, '')
+    .replace(/(mg\/kg|%|ppm|m\/m)/gi, '')
+    .trim();
+  if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+  const value = Number(cleaned);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/** 只判硫含量：≤限值合格，>限值不合格，读不到为未找到。 */
+function judgeSulfur(fields) {
+  const hit = (fields || []).find((f) => isSulfurLabel(f.name));
+  if (!hit) return { verdict: '未找到', value: null, raw: '', limit: SULFUR_LIMIT };
+  const value = parseSulfurValue(hit.value);
+  if (value === null) return { verdict: '未找到', value: null, raw: hit.value, limit: SULFUR_LIMIT };
+  return {
+    verdict: value <= SULFUR_LIMIT ? '合格' : '不合格',
+    value, raw: hit.value, limit: SULFUR_LIMIT,
+  };
+}
+
+function describeSulfur(check) {
+  if (check.verdict === '未找到') return '未扫描到相关数据';
+  return `硫含量 ${check.raw} · ${check.verdict}（限值 ≤${check.limit}）`;
 }
 
 function applyChoice(inspection, item, option) {
@@ -421,9 +562,9 @@ function applyChoice(inspection, item, option) {
     choiceValues: { ...inspection.choiceValues, [item.key]: option },
     numericValues: { ...inspection.numericValues },
     flags: { ...inspection.flags },
+    referenceValues: { ...inspection.referenceValues },
   };
   if (item.key === 'b2') next.flags.b2 = option === '无';
-  else if (item.key === 'a20') next.flags.a20 = option === '是';
   else if (item.key === 'a21') next.flags.a21 = option === '较快';
   else if (item.key === 'a22') next.flags.a22 = option === '是';
   else if (item.key === 'a6') next.flags.a6 = option !== '正常';
@@ -437,6 +578,10 @@ function applyChoice(inspection, item, option) {
 function inspectionComplete(inspection, bdnFilled, nodeIndex = 0) {
   if (!inspection || !bdnFilled) return false;
   return checksFor(nodeIndex).every((item) => {
+    // 偏差项只要求填实测值，是否偏离由公式算
+    if (item.deviation) {
+      return (inspection.numericValues[item.key] || '').trim() !== '';
+    }
     if (item.numeric) {
       return (inspection.choiceValues[item.key] || '').trim() && (inspection.numericValues[item.key] || '').trim();
     }
@@ -567,9 +712,8 @@ function previousFaultOf(session, nodeIndex) {
 
 function itemHit(inspection, key) {
   const flags = inspection.flags || {};
-  if (key === 'a3' || key === 'a10' || key === 'a11' || key === 'a12') {
-    return inspection.choiceValues[key] === '偏离';
-  }
+  // 偏差项（a3/a8/a10/a11/a12）已由 applyDerivedFlags 写入 flags，直接读
+  if (DEVIATION_FLAG_SEMANTICS[key] === 'deviated') return !!flags[key];
   if (key === 'a20' || key === 'a22' || key === 'b2') return flags[key] === false;
   return !!flags[key];
 }
@@ -1089,6 +1233,22 @@ function inspectView() {
     : photo ? '<div class="drop">已保存 BDN 燃油照片</div>' : '<div class="drop">还没有照片</div>';
   const complete = inspectionComplete(inspection, !!photo, index);
   const assessment = complete ? riskOf(inspection, name, session) : null;
+  // 硫含量判定：只看 BDN 识别到的硫含量，其余检测项不参与
+  const sulfurCheck = judgeSulfur(photo ? DEMO_BDN_FIELDS : []);
+  const sulfurClass = sulfurCheck.verdict === '合格' ? 'ok'
+    : sulfurCheck.verdict === '不合格' ? 'bad' : 'warn';
+  const sulfurBlock = `<div class="sulfur-card ${sulfurClass}">
+      <div class="sulfur-title">硫含量合规判定</div>
+      <div class="sulfur-verdict">${
+        photo ? (sulfurCheck.verdict === '未找到' ? '未扫描到相关数据' : `硫含量${sulfurCheck.verdict}`) : '未扫描到相关数据'
+      }</div>
+      <div class="sulfur-detail">${
+        photo ? describeSulfur(sulfurCheck) : `还没有识别到硫含量。拍摄 BDN 燃油信息照片后自动判定，限值 ≤${SULFUR_LIMIT}。`
+      }</div>
+      ${sulfurCheck.verdict === '不合格'
+        ? '<div class="sulfur-alert">按文档要求，BDN 不满足要求时本节点风险按否决处理，请上报船长。</div>'
+        : ''}
+    </div>`;
   return `
     ${header(ctx.readOnly ? '历史设备检查记录' : '设备检查记录')}
     <p class="lede">${esc(name)} · 第 ${index + 1} / ${names.length} 个节点 · 节点时间 ${esc(formatTime(session.keyNodes.times[index] || 0))}</p>
@@ -1097,6 +1257,7 @@ function inspectView() {
       <p>全程只留一张。拍过之后，后面的节点不用再拍。</p>
       ${photoBlock}
       ${locked ? '' : '<div class="row" style="margin-top:12px"><label style="margin:0">选择照片<input type="file" accept="image/*" data-file="bdn" /></label></div>'}
+      ${sulfurBlock}
     </section>
     <form class="grid" data-form="inspect" data-node="${index}">
       ${groups.map((group) => `<section class="card"><h2>${esc(group.equipment)}</h2>${group.items.map((item) => checkControl(item, inspection, locked)).join('')}</section>`).join('')}
@@ -1127,6 +1288,33 @@ function inspectView() {
 
 function checkControl(item, inspection, locked) {
   const disabled = locked ? 'disabled' : '';
+  // 偏差项：只填实测值，正常值从设备配置带入且只读，结论由公式算
+  if (item.deviation) {
+    const spec = DEVIATION_SPECS[item.key];
+    const value = inspection.numericValues?.[item.key] || '';
+    const reference = resolveReference(inspection, item.key);
+    const result = computeDeviation(item.key, value, reference);
+    const missingRef = !reference;
+    const verdict = result
+      ? `<div class="dev-verdict ${result.deviated ? 'bad' : 'ok'}">${
+          result.deviated ? '偏离' : '正常'
+        } · 偏差 ${result.percent > 0 ? '+' : ''}${result.percent.toFixed(1)}%（容许 ±${result.tolerancePercent}%）</div>`
+      : missingRef
+        ? `<div class="dev-verdict warn">正常值未配置，无法判定。请到「设置 → 设备配置」填写设定值。</div>`
+        : '<div class="dev-hint">填写实测值后自动判定</div>';
+    return `<div class="dev-row">
+      <div class="dev-cell">
+        <div class="dev-label">${esc(spec?.measuredLabel || '实测值')}</div>
+        <div class="dev-input"><input name="num-${item.key}" inputmode="decimal" value="${esc(value)}" placeholder="请输入" ${disabled} /><span>${esc(item.unit || '')}</span></div>
+      </div>
+      <div class="dev-cell">
+        <div class="dev-label">${esc(spec?.referenceLabel || '正常值')} <span class="dev-lock">只读</span></div>
+        <div class="dev-input readonly"><span class="dev-ref">${missingRef ? '未配置' : esc(reference)}</span>${
+          missingRef ? '' : `<span>${esc(item.unit || '')}</span>`
+        }</div>
+      </div>
+    </div>${verdict}`;
+  }
   if (item.numeric) {
     const value = inspection.numericValues?.[item.key] || '';
     const choice = inspection.choiceValues?.[item.key] || '';
@@ -1181,11 +1369,11 @@ function certificateView() {
     <div class="split" style="margin-top:18px">
       <section class="card">
         <h2>演示样张</h2>
-        <p>下面是内置的茂名合格证样张。网页只有一个按钮：加载这份样张来预览字段。</p>
+        <p>下面是内置的茂名合格证样张，已默认载入，用来预览安卓版识别出的字段结构。</p>
         ${hasDemo ? `<img class="preview" alt="内置合格证样张" src="${state.certificateImage}" />` : '<div class="drop">还没有加载样张</div>'}
         <div class="row" style="margin-top:12px">
-          <button class="btn" type="button" data-demo="load" ${state.scanning ? 'disabled' : ''}>加载演示样张</button>
-          ${hasDemo ? '<button class="btn ghost" type="button" data-demo="clear">清除</button>' : ''}
+          <button class="btn" type="button" data-demo="load" ${state.scanning ? 'disabled' : ''}>重新载入样张</button>
+          <button class="btn ghost" type="button" data-demo="clear">清除</button>
         </div>
         <p class="note">要真正识别合格证，请在安卓手机上使用「船舶换油助手」App，用相机拍摄或从相册选图。</p>
         <p class="note" id="scan-status">${esc(status)}</p>
@@ -1848,11 +2036,13 @@ function bind() {
     const form = app.querySelector('[data-form="inspect"]');
     const name = state.session.keyNodes.names[index];
     if (!form) return name;
-    const inspection = state.session.inspections[name] || blankInspection();
+    let inspection = state.session.inspections[name] || blankInspection();
     checksFor(index).filter((item) => item.numeric).forEach((item) => {
       const input = form.querySelector(`[name="num-${item.key}"]`);
       if (input) inspection.numericValues[item.key] = input.value.trim();
     });
+    // 偏差项由公式定结论，写入 flags 供风险计算使用
+    inspection = applyDerivedFlags(inspection);
     state.session.inspections[name] = inspection;
     const events = form.querySelector('[name="events"]');
     state.session.stageRecords = state.session.stageRecords || {};
@@ -1908,7 +2098,28 @@ function bind() {
     const name = state.session.keyNodes.names[index];
     if (state.session.inspectionCompletedAt?.[name]) return;
     captureInspectForm(index);
-    const inspection = state.session.inspections[name] || blankInspection();
+    let inspection = state.session.inspections[name] || blankInspection();
+    // 偏差项缺正常值就没有判定依据，不能按正常放过去
+    const unresolved = checksFor(index)
+      .filter((item) => item.deviation)
+      .filter(
+        (item) =>
+          String(inspection.numericValues[item.key] || '').trim() !== ''
+          && !resolveReference(inspection, item.key),
+      );
+    if (unresolved.length > 0) {
+      showDialog({
+        title: '正常值未配置',
+        message: `以下项缺少正常值，无法判定是否偏离：${unresolved
+          .map((item) => DEVIATION_SPECS[item.key]?.measuredLabel || item.key)
+          .join('、')}。请先到「设置 → 设备配置」填写对应设定值。`,
+        buttons: [
+          { text: '取消', ghost: true, action: 'close' },
+          { text: '去设备配置', action: 'open-equipment' },
+        ],
+      });
+      return;
+    }
     save();
     if (!inspectionComplete(inspection, !!state.session.bdnPhoto, index)) {
       showDialog({ title: '检查项目未完成', message: '请先留下 BDN 照片，并填完本节点的每一项。', buttons: [{ text: '知道了', action: 'close' }] });
@@ -1937,6 +2148,11 @@ function runDialog(index) {
   if (button.action === 'open-vessel') {
     state.dialog = null;
     openPage('vessel');
+    return;
+  }
+  if (button.action === 'open-equipment') {
+    state.dialog = null;
+    openPage('equipment');
     return;
   }
   if (button.action === 'clear-history') {
