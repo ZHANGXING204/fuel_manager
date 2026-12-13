@@ -251,13 +251,16 @@ export function computeDeviation(
   if (measured === null || reference === null || reference <= 0) return null;
   const ratio = (measured - reference) / reference;
   const percent = ratio * 100;
+  // 偏差比较要留一点浮点余量：81.9/78 精确等于 +5%，但浮点算出 5.000000000000007，
+  // 直接与容差比较会把「刚好在限内」误判成偏离。
+  const DEVIATION_EPSILON = 1e-9;
   return {
     measured,
     reference,
     ratio,
     percent,
     tolerancePercent: spec.tolerancePercent,
-    deviated: Math.abs(percent) > spec.tolerancePercent,
+    deviated: Math.abs(percent) - spec.tolerancePercent > DEVIATION_EPSILON,
   };
 }
 
@@ -531,25 +534,28 @@ export function evaluateInspection(
   if (inspection.a22 === false) coefficients.a22 = -0.1;
   if (inspection.a19 === true) coefficients.a19 = -0.1;
 
-  const sumA =
-    a1 +
-    coefficients.a2 +
-    coefficients.a3 +
-    coefficients.a4 +
-    coefficients.a5 +
-    coefficients.a6 +
-    coefficients.a7 +
-    coefficients.a8 +
-    coefficients.a9 +
-    coefficients.a10 +
-    coefficients.a11 +
-    coefficients.a12 +
-    coefficients.a20 +
-    coefficients.a21 +
-    coefficients.a22 +
-    coefficients.a19;
+  // 扣分项都是 0.1 的整数倍，用「十分之一」为单位做整数累加。
+  // 直接用小数相加会出现 0.1+0.3+0.1 = 0.5000000000000001 这类误差，
+  // 让 R=0.5 被算成 0.5000000000000001，从而把高风险错判成中风险。
+  const tenths =
+    Math.round(a1 * 10) +
+    Math.round(coefficients.a2 * 10) +
+    Math.round(coefficients.a3 * 10) +
+    Math.round(coefficients.a4 * 10) +
+    Math.round(coefficients.a5 * 10) +
+    Math.round(coefficients.a6 * 10) +
+    Math.round(coefficients.a7 * 10) +
+    Math.round(coefficients.a8 * 10) +
+    Math.round(coefficients.a9 * 10) +
+    Math.round(coefficients.a10 * 10) +
+    Math.round(coefficients.a11 * 10) +
+    Math.round(coefficients.a12 * 10) +
+    Math.round(coefficients.a20 * 10) +
+    Math.round(coefficients.a21 * 10) +
+    Math.round(coefficients.a22 * 10) +
+    Math.round(coefficients.a19 * 10);
 
-  const score = sumA * coefficients.b1 * coefficients.b2;
+  const score = (tenths / 10) * coefficients.b1 * coefficients.b2;
   return { coefficients, score };
 }
 

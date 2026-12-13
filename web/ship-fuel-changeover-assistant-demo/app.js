@@ -511,17 +511,19 @@ function riskOf(inspection, nodeName, session = state.session) {
   const names = session?.keyNodes?.names || [];
   const nodeIndex = Math.max(0, names.indexOf(nodeName));
   const previousFault = previousFaultOf(session, nodeIndex);
-  const penalties = [0.1, 0.1, 0.1, 0.3, 0.5, 0.5, 0.5, 0.5, 0.1, 0.1, 0.1];
+  // 扣分都是 0.1 的整数倍，用「十分之一」为单位做整数累加。
+  // 直接小数相加会出现 0.1+0.3+0.1=0.5000000000000001，把 R=0.5 的高风险错判成中风险。
+  const penalties = [1, 1, 1, 3, 5, 5, 5, 5, 1, 1, 1];
   const keys = ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12'];
-  let sumA = 1;
-  keys.forEach((key, i) => { if (itemHit(inspection, key)) sumA -= penalties[i]; });
-  if (nodeIndex === 0 && inspection.flags?.a20 === false) sumA -= 0.1;
-  if (nodeIndex === 0 && inspection.flags?.a21 === true) sumA -= 0.1;
-  if (inspection.flags?.a22 === false) sumA -= 0.1;
-  if (itemHit(inspection, 'a19')) sumA -= 0.1;
+  let tenths = 10;
+  keys.forEach((key, i) => { if (itemHit(inspection, key)) tenths -= penalties[i]; });
+  if (nodeIndex === 0 && inspection.flags?.a20 === false) tenths -= 1;
+  if (nodeIndex === 0 && inspection.flags?.a21 === true) tenths -= 1;
+  if (inspection.flags?.a22 === false) tenths -= 1;
+  if (itemHit(inspection, 'a19')) tenths -= 1;
   const b1 = inspection.flags?.b1 === false ? 0 : 1;
   const b2 = previousFault === '未解决' ? 0 : 1;
-  const score = sumA * b1 * b2;
+  const score = (tenths / 10) * b1 * b2;
   const factors = riskFactorsOf(inspection, nodeIndex);
   const missing = session?.stageRecords?.[nodeName]?.dataSource === '缺失';
   let rank = score >= 1 ? 'low' : score <= 0.5 ? 'high' : 'medium';
