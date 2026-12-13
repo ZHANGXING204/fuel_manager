@@ -1,19 +1,23 @@
-import type { EquipmentInspection, FuelSystemSelection } from './types';
+import { judgeSulfur } from './fuel-compliance';
+import type {
+  ClosureState,
+  DataSource,
+  EquipmentInspection,
+  FaultFollowup,
+  SafetyLevel,
+  Session,
+} from './types';
 
 /**
  * 燃油系统设备检查表：每个关键时间节点填报一次。
  *
- * 后台评估参数（不对用户展示）：
- * - a1：初始值为 1.0（Σa 的基数）
- * - an（a2~a22）：初始值为 0，异常时按表格扣分（负值）
- * - b1、b2：初始值为 1，不满足要求时置 0（否决项）
- * - c1：换油前/中/后三个节点为 1.0，进江安全节点为 0.8
- * - d1：初始值为 1.0（燃油系统类别系数，由 fuelSystem 提供）
- *
- * 风险系数 R = Σa × Πb × Πc × Πd
- * 其中 Σa = a1 + Σan，Πb = b1×b2，Πc = c1，Πd = d1
- *
- * 风险等级：R ≥ 1.3 低风险；0.8 ≤ R < 1.3 中风险；R < 0.8 高风险
+ * 文档规定：
+ * R = (1 + 燃油系统扣分 + 主机扣分) × b1 × b2
+ * - b1：燃油状态。不满足要求为 0，否则为 1。拍照录入本身不把 b1 判成 0。
+ * - b2：上一节点故障。未消除为 0，否则为 1。为 0 时 R 为 0，即高风险。
+ * - 三通阀只计入第一个节点（换油前）。
+ * - 低风险 R≥1.0，高风险 R≤0.5，其余为中风险。
+ * - 缺失数据不得按正常处理。
  */
 
 export type CheckInputType = 'photo' | 'choice' | 'numeric';
@@ -33,6 +37,11 @@ export interface EquipmentCheckItem {
   unit?: string;
   /** 录入提示备注 */
   note?: string;
+  /**
+   * 需要与正常值比较偏差（文档里带 ±% 的项）。
+   * 填了参考值时按公式自动判定，没填参考值时才退回人工选择。
+   */
+  deviation?: boolean;
 }
 
 /** 每个设备的检查项 */
@@ -63,13 +72,15 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     item: '出口温度',
     inputType: 'numeric',
     unit: '℃',
+    deviation: true,
   },
   {
     key: 'a20',
     equipment: '三通阀',
     item: '温度（是否在合适温度下操作）',
-    inputType: 'choice',
-    options: ['是', '否'],
+    inputType: 'numeric',
+    unit: '℃',
+    deviation: true,
   },
   {
     key: 'a21',
@@ -137,9 +148,11 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
   {
     key: 'a8',
     equipment: '主机',
-    item: '转速（偏离 ±5%）',
-    inputType: 'choice',
-    options: ['正常', '偏离'],
+    item: '转速',
+    inputType: 'numeric',
+    unit: 'r/min',
+    deviation: true,
+    note: '偏离 ±5%',
   },
   {
     key: 'a9',
@@ -148,14 +161,168 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     inputType: 'choice',
     options: ['正常', '下降'],
   },
+  {
+    key: 'a19',
+    equipment: '传感器',
+    item: '温度/压力/黏度/压差是否报警',
+    inputType: 'choice',
+    options: ['正常', '报警'],
+  },
 ];
 
 /** 数值录入类检查项（需同时录入数值并判断是否偏离正常值） */
 export const NUMERIC_KEYS = ['a3', 'a10', 'a11', 'a12'] as const;
 
-/** 节点 c1 系数：换油前/中/后为 1.0，进江安全节点为 0.8 */
-export function nodeC1(nodeName: string): number {
-  return nodeName.startsWith('进江安全节点') ? 0.8 : 1.0;
+/**
+ * 需要与「正常值」比较才能判定的项。
+ *
+ * 正常值不在这里写死：文档要求不要在表中自行设定通用阈值，
+ * 参考值取设备配置里的设定值（FOTK_T、SW_T1 等）或由船员填写。
+ */
+export interface DeviationSpec {
+  /** 容许偏差（%），超出即判为偏离 */
+  tolerancePercent: number;
+  /** 正常值取自设备配置的设备 id */
+  referenceFrom?: string;
+  unit: string;
+  /** 实测值名目 */
+  measuredLabel: string;
+  /** 正常值名目 */
+  referenceLabel: string;
+}
+
+export const DEVIATION_SPECS: Record<string, DeviationSpec> = {
+  a3: {
+    tolerancePercent: 10,
+    referenceFrom: 'service-tank',
+    unit: '℃',
+    measuredLabel: '出口温度',
+    referenceLabel: '正常出口温度 FOTK_T',
+  },
+  a20: {
+    tolerancePercent: 10,
+    referenceFrom: 'valve',
+    unit: '℃',
+    measuredLabel: '操作温度',
+    referenceLabel: '合适操作温度 SW_T1',
+  },
+  a8: {
+    tolerancePercent: 5,
+    referenceFrom: 'engine-speed',
+    unit: 'r/min',
+    measuredLabel: '实际转速',
+    referenceLabel: '正常营运转速',
+  },
+};
+
+export interface DeviationResult {
+  measured: number;
+  reference: number;
+  /** (实测 − 正常) / 正常，正数表示偏高 */
+  ratio: number;
+  /** 偏差百分比 */
+  percent: number;
+  tolerancePercent: number;
+  deviated: boolean;
+}
+
+/** 读一个数值录入。空、非数、负值一律视为没填。 */
+export function parseNumericInput(text: string | undefined): number | null {
+  const raw = (text ?? '').trim().replace(/[,，]/g, '');
+  if (!raw) return null;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value < 0) return null;
+  return value;
+}
+
+/**
+ * 按文档公式算偏差：|(实测 − 正常) / 正常| 超过容许值即为偏离。
+ * 任何一个值缺失都返回 null，避免把没填当成正常。
+ */
+export function computeDeviation(
+  key: string,
+  measuredText: string | undefined,
+  referenceText: string | undefined,
+): DeviationResult | null {
+  const spec = DEVIATION_SPECS[key];
+  if (!spec) return null;
+  const measured = parseNumericInput(measuredText);
+  const reference = parseNumericInput(referenceText);
+  if (measured === null || reference === null || reference <= 0) return null;
+  const ratio = (measured - reference) / reference;
+  const percent = ratio * 100;
+  return {
+    measured,
+    reference,
+    ratio,
+    percent,
+    tolerancePercent: spec.tolerancePercent,
+    deviated: Math.abs(percent) > spec.tolerancePercent,
+  };
+}
+
+/** 偏差的一句话说明，用于界面和记录表。 */
+export function describeDeviation(key: string, result: DeviationResult): string {
+  const spec = DEVIATION_SPECS[key];
+  const unit = spec?.unit ?? '';
+  const tolerance = result.tolerancePercent;
+  const direction = result.percent > 0 ? '偏高' : result.percent < 0 ? '偏低' : '无偏差';
+  const within = result.deviated ? `超出 ±${tolerance}%` : `在 ±${tolerance}% 内`;
+  return `记录 ${result.measured}${unit} / 正常 ${result.reference}${unit}，${direction} ${Math.abs(result.percent).toFixed(1)}%（${within}）`;
+}
+
+/** 第一个关键节点才判断三通阀。 */
+export function isFirstStage(names: string[] | undefined, nodeName: string): boolean {
+  if (!names || names.length === 0) return nodeName === '换油前';
+  return names[0] === nodeName;
+}
+
+/** 偏差项对应的布尔标志语义：a3/a8 表示“偏离”，a20 表示“温度合适”。 */
+const DEVIATION_FLAG_SEMANTICS: Record<string, 'deviated' | 'acceptable'> = {
+  a3: 'deviated',
+  a8: 'deviated',
+  a20: 'acceptable',
+};
+
+/**
+ * 用公式结果覆盖偏差项的布尔值。
+ * 只有参考值和实测值都填了才覆盖；缺一项就保留原值，避免把没填当成正常。
+ */
+export function applyDerivedFlags(inspection: EquipmentInspection): EquipmentInspection {
+  const next: EquipmentInspection = {
+    ...inspection,
+    choiceValues: { ...inspection.choiceValues },
+    numericValues: { ...inspection.numericValues },
+  };
+  for (const [key, semantics] of Object.entries(DEVIATION_FLAG_SEMANTICS)) {
+    const result = computeDeviation(
+      key,
+      inspection.numericValues?.[key],
+      inspection.referenceValues?.[key],
+    );
+    if (!result) continue;
+    // a3 / a8 的 true 表示「偏离」；a20 的 true 表示「温度合适」。
+    const flag = semantics === 'deviated' ? result.deviated : !result.deviated;
+    (next as unknown as Record<string, boolean>)[key] = flag;
+    // 人工选项的文字同步成公式结论，记录表里不会出现自相矛盾的写法。
+    next.choiceValues[key] = result.deviated
+      ? `偏离（${result.percent.toFixed(1)}%）`
+      : '正常';
+  }
+  return next;
+}
+
+/** 单个偏差项的结论，供界面展示。 */
+export function deviationFor(
+  inspection: EquipmentInspection | undefined,
+  key: string,
+): DeviationResult | null {
+  if (!inspection) return null;
+  return computeDeviation(
+    key,
+    inspection.numericValues?.[key],
+    inspection.referenceValues?.[key],
+  );
 }
 
 /** 风险等级 */
@@ -166,11 +333,12 @@ export interface CurrentRiskFactor {
   equipment: string;
   title: string;
   detail: string;
+  advice: string;
 }
 
 const RISK_FACTOR_META: Record<
   string,
-  Omit<CurrentRiskFactor, 'key' | 'detail'>
+  Omit<CurrentRiskFactor, 'key' | 'detail' | 'advice'>
 > = {
   b1: { equipment: '燃油舱', title: 'BDN 燃油信息不满足要求' },
   b2: { equipment: '沉淀柜', title: '发现大量沉淀' },
@@ -188,6 +356,28 @@ const RISK_FACTOR_META: Record<
   a20: { equipment: '三通阀', title: '未在合适温度下操作' },
   a21: { equipment: '三通阀', title: '转换速度较快' },
   a22: { equipment: '加热器', title: '换油时未停止加热' },
+  a19: { equipment: '传感器', title: '传感器报警' },
+};
+
+/** 异常项的处置提示。阈值仍由船员按说明书判断，这里只给处置方向。 */
+export const HANDLING_ADVICE: Record<string, string> = {
+  b1: '立即上报船长，停止换油操作。',
+  b2: '确认沉淀来源，暂停向日用柜驳油，并安排清理。',
+  a2: '停止分油，判断燃油是否不兼容，并清洗分油机。',
+  a3: '调节加热器，使日用柜出口温度回到本船正常范围。',
+  a4: '切换备用滤器，清洗脏堵滤器，并初步判断原因。',
+  a5: '切换备用精滤器，清洗脏堵滤器，并初步判断原因。',
+  a6: '核实主机入口温度和黏度，按主机厂规定调整；无法恢复时降负荷或按说明书处理。',
+  a7: '比较各缸排气温度，检查燃油温度、黏度、压力和滤器压差，必要时降负荷。',
+  a8: '暂停继续转换燃油，检查液位、泵、压力和阀门，并与驾驶台协调降负荷。',
+  a9: '核实负荷是否真实下降，检查供油、滤器和高压油泵；持续下降时报告船长。',
+  a10: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。',
+  a11: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。',
+  a12: '按偏离的是温度还是黏度，调整加热或温控；自动失灵时改为手动。',
+  a20: '调节加热，使操作温度落在合适区间。自动调节异常时改为手动。',
+  a21: '放慢转换，使温度变化不超过每分钟 2℃。',
+  a22: '换油时停止加热。',
+  a19: '先确认是不是误报警。报警属实则尽快查明原因，必要时停止加热。',
 };
 
 /** 按关键节点顺序取得最后一个存在检查草稿的节点。 */
@@ -203,58 +393,107 @@ export function getLatestInspection(session: {
   return latest;
 }
 
-/** 从最近填写的检查草稿中提取当前实际触发的风险因素。 */
+/**
+ * b1 的判定依据：BDN 上识别出的硫含量是否满足要求。
+ *
+ * BDN 全程只有一张，所以这个结论属于会话而不是某个节点。
+ * 返回 undefined 表示还没有可用结论（没拍照或没读到硫含量），
+ * 此时不当作满足，也不当作不满足，保持原来的「未判定」状态。
+ */
+export function sessionBdnSatisfied(session: {
+  bdnExtracted?: { name: string; value: string }[];
+}): boolean | undefined {
+  const fields = session.bdnExtracted ?? [];
+  if (fields.length === 0) return undefined;
+  const check = judgeSulfur(fields);
+  if (check.verdict === '合格') return true;
+  if (check.verdict === '不合格') return false;
+  return undefined;
+}
+
+/** 从检查记录中提取本节点计入风险的异常项。三通阀只在第一节点计入。 */
 export function getCurrentRiskFactors(
   inspection: EquipmentInspection,
+  stageOne = true,
+  b1Satisfied?: boolean,
 ): CurrentRiskFactor[] {
   const triggered: string[] = [];
-  if (!inspection.b1) triggered.push('b1');
-  if (!inspection.b2) triggered.push('b2');
-  for (const key of ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12'] as const) {
+  // b1 由会话层（BDN 识别结果）决定，没有结论时退回节点上存的值。
+  const b1Ok = b1Satisfied ?? inspection.b1;
+  if (!b1Ok) triggered.push('b1');
+  for (const key of ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a19'] as const) {
     if (inspection[key]) triggered.push(key);
   }
-  if (!inspection.a20) triggered.push('a20');
-  if (inspection.a21) triggered.push('a21');
+  if (stageOne && !inspection.a20) triggered.push('a20');
+  if (stageOne && inspection.a21) triggered.push('a21');
   if (!inspection.a22) triggered.push('a22');
 
   return triggered.map((key) => {
     const meta = RISK_FACTOR_META[key];
     const recorded = inspection.numericValues?.[key] ?? inspection.choiceValues?.[key];
     const unit = EQUIPMENT_CHECK_ITEMS.find((item) => item.key === key)?.unit;
+    // 偏差项优先给出公式结论，比单纯写记录值更能说明问题。
+    const deviation = deviationFor(inspection, key);
+    const detail = deviation
+      ? describeDeviation(key, deviation)
+      : recorded ? `记录值：${recorded}${unit ?? ''}` : '检查结果触发风险条件';
     return {
       key: key as keyof EquipmentInspection,
       ...meta,
-      detail: recorded ? `记录值：${recorded}${unit ?? ''}` : '检查结果触发风险条件',
+      detail,
+      advice: HANDLING_ADVICE[key] ?? '',
     };
   });
 }
 
-/** 由 R 推导风险等级：R ≥ 1.3 低；0.8 ≤ R < 1.3 中；R < 0.8 高 */
+/**
+ * 文档的等级线：R≥1.0 低风险，R≤0.5 高风险。
+ * 0.5 到 0.8 之间文档没有单独命名，精滤器扣 0.3 会落在这里，按中风险。
+ */
 export function rankFromR(r: number): RiskRank {
-  if (r >= 1.3) return 'low';
-  if (r >= 0.8) return 'medium';
-  return 'high';
+  if (r >= 1) return 'low';
+  if (r <= 0.5) return 'high';
+  return 'medium';
+}
+
+export const RISK_RANK_LABEL: Record<RiskRank, string> = {
+  low: '低风险',
+  medium: '中风险',
+  high: '高风险',
+};
+
+const SAFETY_BY_RANK: Record<RiskRank, SafetyLevel> = {
+  low: '正常',
+  medium: '一般',
+  high: '严重',
+};
+
+export interface NodeRiskAssessment {
+  score: number;
+  rank: RiskRank;
+  safetyLevel: SafetyLevel;
+  factors: CurrentRiskFactor[];
+  hazard: string;
+  measure: string;
+  closed: ClosureState;
+  previousFault: FaultFollowup;
 }
 
 /**
- * 计算单节点的风险系数 R。
- * R = Σa × Πb × Πc × Πd
+ * 计算单节点的风险系数。
+ * R = (1 + 各项扣分) × b1 × b2。b2 取上一节点故障，不取沉淀柜勾选。
  */
 export function evaluateInspection(
   inspection: EquipmentInspection,
-  nodeName: string,
-  fuelSystem?: FuelSystemSelection,
+  stageOne: boolean,
+  previousFault?: FaultFollowup,
+  b1Satisfied?: boolean,
 ): { coefficients: Record<string, number>; score: number } {
-  // 初始值
   const a1 = 1.0;
-  const d1 = fuelSystem?.d1 ?? 1.0;
-  const c1 = nodeC1(nodeName);
   const coefficients: Record<string, number> = {
     a1,
-    d1,
-    c1,
     b1: 1,
-    b2: 1,
+    b2: previousFault === '未解决' ? 0 : 1,
     a2: 0,
     a3: 0,
     a4: 0,
@@ -269,30 +508,28 @@ export function evaluateInspection(
     a20: 0,
     a21: 0,
     a22: 0,
+    a19: 0,
   };
 
-  // 否决项：不满足要求置 0
-  if (inspection.b1 === false) coefficients.b1 = 0;
-  if (inspection.b2 === false) coefficients.b2 = 0;
+  // b1 优先用会话层的 BDN 硫含量判定；没有结论时才退回节点上存的值。
+  const b1Ok = b1Satisfied ?? inspection.b1;
+  if (b1Ok === false) coefficients.b1 = 0;
 
-  // 扣分项（true = 触发异常）
   if (inspection.a2 === true) coefficients.a2 = -0.1;
   if (inspection.a3 === true) coefficients.a3 = -0.1;
   if (inspection.a4 === true) coefficients.a4 = -0.1;
-  if (inspection.a5 === true) coefficients.a5 = -0.1;
+  if (inspection.a5 === true) coefficients.a5 = -0.3;
   if (inspection.a6 === true) coefficients.a6 = -0.5;
-  if (inspection.a7 === true) coefficients.a7 = -0.3;
-  if (inspection.a8 === true) coefficients.a8 = -0.3;
-  if (inspection.a9 === true) coefficients.a9 = -0.3;
+  if (inspection.a7 === true) coefficients.a7 = -0.5;
+  if (inspection.a8 === true) coefficients.a8 = -0.5;
+  if (inspection.a9 === true) coefficients.a9 = -0.5;
   if (inspection.a10 === true) coefficients.a10 = -0.1;
   if (inspection.a11 === true) coefficients.a11 = -0.1;
   if (inspection.a12 === true) coefficients.a12 = -0.1;
-  // 三通阀温度：不在合适温度（否）触发
-  if (inspection.a20 === false) coefficients.a20 = -0.1;
-  // 三通阀转换较快触发
-  if (inspection.a21 === true) coefficients.a21 = -0.1;
-  // 加热器未停止加热（否）触发
+  if (stageOne && inspection.a20 === false) coefficients.a20 = -0.1;
+  if (stageOne && inspection.a21 === true) coefficients.a21 = -0.1;
   if (inspection.a22 === false) coefficients.a22 = -0.1;
+  if (inspection.a19 === true) coefficients.a19 = -0.1;
 
   const sumA =
     a1 +
@@ -309,10 +546,10 @@ export function evaluateInspection(
     coefficients.a12 +
     coefficients.a20 +
     coefficients.a21 +
-    coefficients.a22;
+    coefficients.a22 +
+    coefficients.a19;
 
-  const prodB = coefficients.b1 * coefficients.b2;
-  const score = sumA * prodB * c1 * d1;
+  const score = sumA * coefficients.b1 * coefficients.b2;
   return { coefficients, score };
 }
 
@@ -323,59 +560,130 @@ export function evaluateInspection(
 export function isInspectionComplete(
   inspection: EquipmentInspection | undefined,
   bdnFilled: boolean,
+  stageOne = true,
 ): boolean {
   if (!inspection) return false;
   const choiceKeys = [
     'b2',
     'a2',
-    'a20',
-    'a21',
+    // 三通阀只在第一个节点出现，后续节点不要求填。
+    ...(stageOne ? (['a21'] as const) : []),
     'a4',
     'a22',
     'a5',
     'a6',
     'a7',
-    'a8',
     'a9',
-  ] as const;
-  const numericKeys = ['a3', 'a10', 'a11', 'a12'] as const;
+    'a19',
+  ];
+  // 普通数值项：数值和“正常/偏离”都要人工录。
+  const numericKeys = ['a10', 'a11', 'a12'] as const;
+  // 与正常值比较的项：只要求填实测值，是否偏离由公式算。
+  const deviationKeys: string[] = ['a3', 'a8', ...(stageOne ? ['a20'] : [])];
   // 单选项必须由用户显式作答，不能使用风险计算的布尔默认值代替。
   const choicesOk = choiceKeys.every(
     (k) => (inspection.choiceValues[k] ?? '').trim() !== '',
   );
-  // 数值项：数值与“正常/偏离”均需显式录入。
   const numericsOk = numericKeys.every(
     (k) =>
       (inspection.choiceValues[k] ?? '').trim() !== '' &&
       (inspection.numericValues[k] ?? '').trim() !== '',
   );
-  return choicesOk && numericsOk && bdnFilled;
+  const deviationsOk = deviationKeys.every(
+    (k) => (inspection.numericValues[k] ?? '').trim() !== '',
+  );
+  return choicesOk && numericsOk && deviationsOk && bdnFilled;
+}
+
+/** 缺失数据不得按正常处理，低风险升为中风险。上一节点故障已由 b2 计入 R。 */
+export function adjustRank(
+  rank: RiskRank,
+  input: { dataSource?: DataSource } | undefined,
+): RiskRank {
+  if (input?.dataSource === '缺失' && rank === 'low') return 'medium';
+  return rank;
+}
+
+/** 用前后两个节点的异常项判断上一节点故障有没有消除。 */
+export function derivePreviousFault(
+  session: {
+    keyNodes?: { names?: string[] };
+    inspections?: Record<string, EquipmentInspection>;
+  },
+  nodeName: string,
+): FaultFollowup {
+  const names = session.keyNodes?.names ?? [];
+  const index = names.indexOf(nodeName);
+  if (index <= 0) return '无';
+  const previous = session.inspections?.[names[index - 1]];
+  if (!previous) return '无';
+  const previousFactors = getCurrentRiskFactors(previous, isFirstStage(names, names[index - 1]));
+  if (previousFactors.length === 0) return '无';
+  const current = session.inspections?.[nodeName];
+  if (!current) return '未解决';
+  const currentKeys = new Set(
+    getCurrentRiskFactors(current, isFirstStage(names, nodeName)).map((factor) => factor.key),
+  );
+  return previousFactors.some((factor) => currentKeys.has(factor.key)) ? '未解决' : '已解决';
 }
 
 /**
- * 计算整个流程的风险：
- * 取最后一个已填写节点的 R 作为当前风险估计值（按关键节点顺序）。
+ * 由本节点检查、上一节点遗留异常和数据来源给出风险等级。
+ * 危险、处置和闭环都从该结果生成，不由船员填写。
+ *
+ * b1（BDN 是否满足要求）全程只有一张照片，所以不能按节点各存一份，
+ * 这里统一用会话层的识别结果推导，避免第二个节点起 b1 悄悄变回默认的「满足」。
  */
-export function evaluateSessionRisk(session: {
-  keyNodes?: { names?: string[] };
-  inspections?: Record<string, EquipmentInspection>;
-  fuelSystem?: FuelSystemSelection;
-}): { r: number | null; rank: RiskRank | null } {
-  if (
-    (session.keyNodes?.names?.length ?? 0) === 0 ||
-    Object.keys(session.inspections ?? {}).length === 0
-  ) {
-    return { r: null, rank: null };
-  }
+export function assessNodeRisk(
+  session: Session,
+  nodeName: string,
+): NodeRiskAssessment | null {
+  const inspection = session.inspections?.[nodeName];
+  if (!inspection) return null;
+  const stageOne = isFirstStage(session.keyNodes?.names, nodeName);
+  const previousFault = derivePreviousFault(session, nodeName);
+  const b1Satisfied = sessionBdnSatisfied(session);
+  const { score } = evaluateInspection(inspection, stageOne, previousFault, b1Satisfied);
+  const factors = getCurrentRiskFactors(inspection, stageOne, b1Satisfied);
+  const dataSource = session.stageRecords?.[nodeName]?.dataSource;
+  const rank = adjustRank(rankFromR(score), { dataSource });
+  const hazardParts: string[] = [];
+  if (dataSource === '缺失') hazardParts.push('本阶段数据缺失，不能按正常处理');
+  if (previousFault === '未解决') hazardParts.push('上一节点的故障仍未消除');
+  hazardParts.push(...factors.map((factor) => factor.title));
+  const measures = [...new Set(factors.map((factor) => factor.advice).filter(Boolean))];
+  let measure = '继续按计划监视。';
+  if (measures.length > 0) measure = measures.join('；');
+  else if (dataSource === '缺失') measure = '补齐本阶段数据后重新评估。';
+  return {
+    score,
+    rank,
+    safetyLevel: SAFETY_BY_RANK[rank],
+    factors,
+    hazard: hazardParts.length > 0
+      ? hazardParts.join('；')
+      : '未发现可能影响燃油供给或主机运行的异常。',
+    measure,
+    closed: rank === 'low' ? '已闭环' : '未闭环',
+    previousFault,
+  };
+}
+
+/**
+ * 当前风险取最近一个已完成检查的节点。
+ * 检查还没填完时不给等级，避免把未作答的默认值当成正常。
+ */
+export function evaluateSessionRisk(session: Session): { r: number | null; rank: RiskRank | null } {
   const lastFilled = getLatestInspection(session);
   if (!lastFilled) return { r: null, rank: null };
-  const { score } = evaluateInspection(
+  if (!isInspectionComplete(
     lastFilled.inspection,
-    lastFilled.nodeName,
-    session.fuelSystem,
-  );
-  const rank = getCurrentRiskFactors(lastFilled.inspection).length === 0
-    ? 'low'
-    : rankFromR(score);
-  return { r: score, rank };
+    !!session.bdnPhotoUri,
+    isFirstStage(session.keyNodes?.names, lastFilled.nodeName),
+  )) {
+    return { r: null, rank: null };
+  }
+  const assessment = assessNodeRisk(session, lastFilled.nodeName);
+  if (!assessment) return { r: null, rank: null };
+  return { r: assessment.score, rank: assessment.rank };
 }

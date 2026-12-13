@@ -3,19 +3,37 @@ import PageHeader from '@/components/PageHeader';
 import PressableScale from '@/components/PressableScale';
 import {
   canAccessNode,
+  dateAfterHours,
   getFirstIncompleteNodeIndex,
   isSetupStageComplete,
 } from '@/lib/changeover-progress';
-import { formatTime } from '@/lib/data';
+import { formatDateTimeShort, formatTime } from '@/lib/data';
 import {
+  applyDerivedFlags,
+  assessNodeRisk,
+  computeDeviation,
+  DEVIATION_SPECS,
   EQUIPMENT_CHECK_ITEMS,
   isInspectionComplete,
+  RISK_RANK_LABEL,
+  type DeviationResult,
   type EquipmentCheckItem,
+  type NodeRiskAssessment,
 } from '@/lib/equipment-check';
+import { loadEquipmentCatalog, type EquipmentRecord } from '@/lib/equipment-catalog';
 import { loadSession, saveSession } from '@/lib/storage';
 import { getHistoryById } from '@/lib/history';
 import { Colors, Fonts } from '@/lib/theme';
-import type { EquipmentInspection, Session } from '@/lib/types';
+import type {
+  BdnExtractedField,
+  DataSource,
+  EquipmentInspection,
+  Session,
+  StageRecord,
+} from '@/lib/types';
+import { scanBdnFuelInfo } from '@/lib/bdn-scan';
+import { bdnFieldsWithFallback, BDN_NOT_SCANNED } from '@/lib/bdn-extract';
+import { describeSulfur, judgeSulfur, SULFUR_LIMIT, type SulfurCheck } from '@/lib/fuel-compliance';
 import { persistPhoto } from '@/lib/photos';
 import { resolveUri } from '@/lib/vfs';
 import { addTimestampWatermark } from '@/lib/watermark';
@@ -25,7 +43,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 /** 设备分组顺序 */
@@ -41,6 +59,7 @@ const EQUIPMENT_ORDER = [
   '加热器',
   '精滤器',
   '高压泵',
+  '传感器',
   '主机',
 ] as const;
 
@@ -54,7 +73,12 @@ export default function StepsScreen() {
   const [session, setSession] = useState<Session | null>(null);
   const [currentIdx, setCurrentIdx] = useState(0);
   const [displayPhotoUri, setDisplayPhotoUri] = useState<string>();
+  const [bdnScanning, setBdnScanning] = useState(false);
+  const [equipment, setEquipment] = useState<EquipmentRecord[]>([]);
+  // 当前时间放在 state 里，由定时器更新，避免在渲染过程中调用 Date.now()。
+  const [now, setNow] = useState(0);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sessionRef = useRef<Session | null>(null);
   const handleExitRef = useRef<() => void>(() => {});
 
   // 加载会话
@@ -92,6 +116,7 @@ export default function StepsScreen() {
           return;
         }
 
+        sessionRef.current = s;
         setSession(s);
         const requestedIndex = Number(nodeIndex);
         const maxIndex = (s.keyNodes?.names.length ?? 1) - 1;
@@ -129,6 +154,66 @@ export default function StepsScreen() {
     };
   }, [session?.bdnPhotoUri]);
 
+  // 参考值来自设备配置的设定值（FOTK_T / SW_T1 等），没配置时留空由船员填。
+  useEffect(() => {
+    loadEquipmentCatalog().then(setEquipment);
+  }, []);
+
+  // 距计划节点时间的倒计时需要当前时间，放到 state 里按分钟刷新。
+  useFocusEffect(
+    useCallback(() => {
+      setNow(Date.now());
+    }, []),
+  );
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  /**
+   * 进入节点时把设备配置里的设定值落成本节点的参考值快照。
+   * 未提交的节点每次都按当前配置刷新，保证界面显示与风险判定用的是同一个值；
+   * 已提交的节点不再改动，历史记录保留当时的阈值。
+   * 设备配置没填设定值的项保持空白，绝不悄悄当成正常。
+   */
+  useEffect(() => {
+    if (readOnly || equipment.length === 0) return;
+    const current = sessionRef.current;
+    if (!current) return;
+    const nodeName = current.keyNodes?.names?.[currentIdx];
+    if (!nodeName) return;
+    if (current.inspectionCompletedAt?.[nodeName]) return;
+    const source = current.inspections?.[nodeName];
+    const nextReference: Record<string, string> = { ...(source?.referenceValues ?? {}) };
+    let changed = false;
+    for (const [key, spec] of Object.entries(DEVIATION_SPECS)) {
+      if (!spec.referenceFrom) continue;
+      // 三通阀只在第一个节点出现，其余节点不写它的参考值。
+      if (key === 'a20' && currentIdx !== 0) continue;
+      const setpoint = (equipment.find((item) => item.id === spec.referenceFrom)?.setpoint ?? '').trim();
+      if ((nextReference[key] ?? '') === setpoint) continue;
+      if (setpoint) nextReference[key] = setpoint;
+      else delete nextReference[key];
+      changed = true;
+    }
+    if (!changed) return;
+    const base = source ?? {
+      b1: true, b2: true, a2: false, a3: false, a4: false, a5: false, a6: false,
+      a7: false, a8: false, a9: false, a10: false, a11: false, a12: false,
+      a20: true, a21: false, a22: true, a19: false,
+      numericValues: {}, choiceValues: {},
+    };
+    const seeded = applyDerivedFlags({ ...base, referenceValues: nextReference });
+    const next: Session = {
+      ...current,
+      inspections: { ...current.inspections, [nodeName]: seeded },
+    };
+    sessionRef.current = next;
+    setSession(next);
+    saveSession({ ...next, completed: false });
+  }, [equipment, currentIdx, readOnly, session?.createdAt]);
+
   // 处理返回按钮
   useFocusEffect(
     useCallback(() => {
@@ -142,6 +227,7 @@ export default function StepsScreen() {
 
   const persistSession = (updated: Session) => {
     const draft = { ...updated, completed: false };
+    sessionRef.current = draft;
     setSession(draft);
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
@@ -193,42 +279,89 @@ export default function StepsScreen() {
   const bdnFilled = !!session.bdnPhotoUri;
   const submitted = !!session.inspectionCompletedAt?.[currentNodeName];
   const photoLocked = Object.keys(session.inspectionCompletedAt ?? {}).length > 0;
+  // 硫含量判定只看 BDN 照片上识别出的那一项，其他检测项不参与。
+  // 没扫描时也给出结论对象，界面上显示「未扫描到对应数据」，而不是整块消失。
+  const bdnVerdict = judgeSulfur(session.bdnExtracted ?? []);
+  const bdnScanned = bdnFilled && !!session.bdnExtracted?.length;
 
   const updateInspection = (patch: Partial<EquipmentInspection>) => {
-    if (readOnly || submitted) return;
+    const current = sessionRef.current;
+    if (!current || readOnly || submitted) return;
+    const currentInspection = current.inspections?.[currentNodeName];
+    const merged: EquipmentInspection = {
+      b1: currentInspection?.b1 ?? true,
+      b2: currentInspection?.b2 ?? true,
+      a2: currentInspection?.a2 ?? false,
+      a3: currentInspection?.a3 ?? false,
+      a4: currentInspection?.a4 ?? false,
+      a5: currentInspection?.a5 ?? false,
+      a6: currentInspection?.a6 ?? false,
+      a7: currentInspection?.a7 ?? false,
+      a8: currentInspection?.a8 ?? false,
+      a9: currentInspection?.a9 ?? false,
+      a10: currentInspection?.a10 ?? false,
+      a11: currentInspection?.a11 ?? false,
+      a12: currentInspection?.a12 ?? false,
+      a20: currentInspection?.a20 ?? true,
+      a21: currentInspection?.a21 ?? false,
+      a22: currentInspection?.a22 ?? true,
+      a19: currentInspection?.a19 ?? false,
+      numericValues: { ...(currentInspection?.numericValues ?? {}) },
+      choiceValues: { ...(currentInspection?.choiceValues ?? {}) },
+      referenceValues: { ...(currentInspection?.referenceValues ?? {}) },
+      ...patch,
+    };
+    // 参考值可能来自设备配置而没存进本节点，先落盘再算，
+    // 否则公式拿不到正常值，结论会退化成“未判定”。
+    merged.referenceValues = {
+      ...merged.referenceValues,
+      ...(patch.referenceValues ?? {}),
+    };
+    for (const key of Object.keys(DEVIATION_SPECS)) {
+      const stored = (merged.referenceValues[key] ?? '').trim();
+      if (stored) continue;
+      const fromEquipment = DEVIATION_SPECS[key].referenceFrom;
+      if (!fromEquipment) continue;
+      const setpoint = equipment.find((item) => item.id === fromEquipment)?.setpoint ?? '';
+      if (setpoint.trim()) merged.referenceValues[key] = setpoint.trim();
+    }
+    // 偏差项（a3 出口温度、a20 三通阀温度、a8 转速）由公式定结论，
+    // 不依赖船员手点“正常/偏离”。
     const updated: Session = {
-      ...session,
+      ...current,
       inspections: {
-        ...session.inspections,
-        [currentNodeName]: {
-          b1: inspection?.b1 ?? true,
-          b2: inspection?.b2 ?? true,
-          a2: inspection?.a2 ?? false,
-          a3: inspection?.a3 ?? false,
-          a4: inspection?.a4 ?? false,
-          a5: inspection?.a5 ?? false,
-          a6: inspection?.a6 ?? false,
-          a7: inspection?.a7 ?? false,
-          a8: inspection?.a8 ?? false,
-          a9: inspection?.a9 ?? false,
-          a10: inspection?.a10 ?? false,
-          a11: inspection?.a11 ?? false,
-          a12: inspection?.a12 ?? false,
-          a20: inspection?.a20 ?? true,
-          a21: inspection?.a21 ?? false,
-          a22: inspection?.a22 ?? true,
-          numericValues: { ...(inspection?.numericValues ?? {}) },
-          choiceValues: { ...(inspection?.choiceValues ?? {}) },
-          ...patch,
-        },
+        ...current.inspections,
+        [currentNodeName]: applyDerivedFlags(merged),
       },
     };
     persistSession(updated);
   };
 
-  // BDN 拍照（全程一次）
+  const stage = session.stageRecords?.[currentNodeName];
+  const setStage = (patch: Partial<StageRecord>) => {
+    const current = sessionRef.current;
+    if (!current || readOnly || submitted) return;
+    persistSession({
+      ...current,
+      stageRecords: {
+        ...current.stageRecords,
+        [currentNodeName]: { ...current.stageRecords?.[currentNodeName], ...patch },
+      },
+    });
+  };
+  const plannedAt = dateAfterHours(session.createdAt, session.keyNodes?.times[currentIdx] ?? 0);
+  // now 为 0 表示时间还没同步，此时不显示倒计时，避免出现负数或离谱的时长。
+  const remainHours = now > 0 ? (plannedAt.getTime() - now) / 3600000 : null;
+
+  const mergeSession = (patch: Partial<Session>) => {
+    const prev = sessionRef.current;
+    if (!prev) return;
+    persistSession({ ...prev, ...patch });
+  };
+
+  // BDN 拍照（全程一次）。拍完后抽出燃油信息并判定硫含量合规性。
   const handleTakeBdnPhoto = async () => {
-    if (readOnly || photoLocked) return;
+    if (readOnly || photoLocked || bdnScanning) return;
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') {
       showDialog({ title: '权限不足', message: '请允许应用访问相机以拍照' });
@@ -244,11 +377,37 @@ export default function StepsScreen() {
     const stamped = await addTimestampWatermark(rawUri);
     try {
       const stored = await persistPhoto(stamped, 'active/bdn-photo');
-      persistSession({ ...session, bdnPhotoUri: stored });
+      mergeSession({ bdnPhotoUri: stored, bdnExtracted: undefined });
       const resolved = await resolveUri(stored);
       setDisplayPhotoUri(resolved);
+      setBdnScanning(true);
+      try {
+        const fields = await scanBdnFuelInfo(rawUri);
+        applyBdnSulfur(fields, stored);
+      } catch {
+        // 照片已经保存。识别失败时不打断录入，b1 保持未判定。
+      } finally {
+        setBdnScanning(false);
+      }
     } catch {
       showDialog({ title: '照片保存失败', message: '照片未能保存，请稍后重试。' });
+    }
+  };
+
+  /**
+   * 用识别到的硫含量判定 b1。
+   * 文档规定 BDN 不满足要求时 b1 = 0（一票否决），所以这里：
+   * 硫含量 ≤ 限值 → b1 = true；超限 → b1 = false；
+   * 没读到硫含量 → 不判定，b1 保持原值，由提交闸口拦截。
+   */
+  const applyBdnSulfur = (fields: BdnExtractedField[], storedUri: string) => {
+    const check = judgeSulfur(fields);
+    const patch: Partial<EquipmentInspection> = {};
+    if (check.verdict === '合格') patch.b1 = true;
+    else if (check.verdict === '不合格') patch.b1 = false;
+    mergeSession({ bdnPhotoUri: storedUri, bdnExtracted: fields });
+    if (Object.keys(patch).length > 0) {
+      updateInspection(patch);
     }
   };
 
@@ -305,6 +464,26 @@ export default function StepsScreen() {
     } as Partial<EquipmentInspection>);
   };
 
+  /**
+   * 偏差项的参考值只从设备配置的设定值来（日用柜 FOTK_T、三通阀 SW_T1）。
+   * 检查页不允许手填阈值，缺配置时引导到设备配置里维护。
+   * 历史记录用当时落盘的参考值，避免设备配置改动后回溯失真。
+   */
+  /**
+   * 偏差项的参考值只从设备配置的设定值来（日用柜 FOTK_T、三通阀 SW_T1）。
+   * 检查页不允许手填阈值，缺配置时引导到设备配置里维护。
+   * 历史记录用当时落盘的参考值，避免设备配置改动后回溯失真。
+   */
+  const referenceValueOf = (key: string): string => {
+    const stored = (inspection?.referenceValues?.[key] ?? '').trim();
+    if (readOnly) return stored;
+    const fromEquipment = DEVIATION_SPECS[key]?.referenceFrom;
+    if (!fromEquipment) return stored;
+    // 现场检查一律以设备配置为准，配置被清空就应显示未配置，
+    // 不能回退到旧快照，否则会让人以为阈值还在。
+    return equipment.find((item) => item.id === fromEquipment)?.setpoint ?? '';
+  };
+
   const handleDeviatedChange = (key: string, deviated: boolean) => {
     if (readOnly || submitted) return;
     Haptics.selectionAsync();
@@ -320,16 +499,18 @@ export default function StepsScreen() {
   const submitInspection = async () => {
     if (readOnly || submitted) return;
     const completedAt = new Date().toISOString();
+    const current = sessionRef.current ?? session;
     const updated: Session = {
-      ...session,
+      ...current,
       inspectionCompletedAt: {
-        ...session.inspectionCompletedAt,
+        ...current.inspectionCompletedAt,
         [currentNodeName]: completedAt,
       },
       completed: currentIdx === totalNodes - 1,
     };
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     if (saveTimer.current) clearTimeout(saveTimer.current);
+    sessionRef.current = updated;
     setSession(updated);
     await saveSession(updated);
     showDialog({
@@ -349,7 +530,23 @@ export default function StepsScreen() {
 
   const handleSubmit = () => {
     if (submitted) return;
-    if (!isInspectionComplete(inspection, bdnFilled)) {
+    if (unresolvedDeviations.length > 0) {
+      showDialog({
+        title: '正常值未配置',
+        message: `以下项缺少正常值，无法判定是否偏离：${unresolvedDeviations
+          .map((key) => DEVIATION_SPECS[key]?.measuredLabel ?? key)
+          .join('、')}。请先到「设置 → 设备配置」填写对应设定值。`,
+        buttons: [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '去设备配置',
+            onPress: () => router.push('/equipment-config' as never),
+          },
+        ],
+      });
+      return;
+    }
+    if (!isInspectionComplete(inspection, bdnFilled, currentIdx === 0)) {
       showDialog({
         title: '检查项目未完成',
         message: '请完整填写当前节点的所有检查项目后再提交。',
@@ -366,13 +563,29 @@ export default function StepsScreen() {
     });
   };
 
-  const currentComplete = isInspectionComplete(inspection, bdnFilled);
+  /**
+   * 已填实测值但缺正常值的偏差项。
+   * 缺正常值就没有判定依据，不能按正常放过去，所以在提交闸口拦住。
+   * 这里不改进 isInspectionComplete，避免历史记录被判成未完成。
+   */
+  const unresolvedDeviations = (['a3', 'a8', ...(currentIdx === 0 ? ['a20'] : [])] as string[])
+    .filter(
+      (key) =>
+        (inspection?.numericValues?.[key] ?? '').trim() !== ''
+        && referenceValueOf(key).trim() === '',
+    );
 
-  // 按设备分组渲染
-  const grouped = EQUIPMENT_ORDER.map((equipment) => ({
-    equipment,
-    items: EQUIPMENT_CHECK_ITEMS.filter((i) => i.equipment === equipment),
-  })).filter((g) => g.items.length > 0);
+  const currentComplete = isInspectionComplete(inspection, bdnFilled, currentIdx === 0)
+    && unresolvedDeviations.length === 0;
+
+  // 按设备分组渲染。三通阀只在第一个节点判断。
+  const grouped = EQUIPMENT_ORDER
+    .filter((name) => currentIdx === 0 || name !== '三通阀')
+    .map((name) => ({
+      equipment: name,
+      items: EQUIPMENT_CHECK_ITEMS.filter((i) => i.equipment === name),
+    }))
+    .filter((g) => g.items.length > 0);
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -394,6 +607,11 @@ export default function StepsScreen() {
           </Text>
           <Text className="text-text-secondary text-sm mt-1 leading-5">
             节点时间：{formatTime(session.keyNodes?.times[currentIdx] ?? 0)}
+            {remainHours === null
+              ? ` · 计划时间 ${formatDateTimeShort(plannedAt)}`
+              : remainHours >= 0
+                ? ` · 距计划时间还有 ${formatTime(remainHours)}`
+                : ` · 已超过计划时间 ${formatTime(-remainHours)}`}
           </Text>
           {(submitted || readOnly) && (
             <View className="flex-row items-center mt-2">
@@ -431,6 +649,13 @@ export default function StepsScreen() {
             ))}
           </View>
         ))}
+
+        <StageSection
+          stage={stage}
+          locked={readOnly || submitted}
+          assessment={currentComplete ? assessNodeRisk(session, currentNodeName) : null}
+          onChange={setStage}
+        />
       </ScrollView>
 
       {/* 底部按钮 */}
@@ -465,10 +690,111 @@ export default function StepsScreen() {
     if (item.inputType === 'photo') {
       return renderBdnPhoto();
     }
+    // 带 ±% 的比较项：填实测值和正常值，结论由公式给出。
+    if (item.deviation) {
+      return renderDeviation(item);
+    }
     if (item.inputType === 'numeric') {
       return renderNumeric(item);
     }
     return renderChoice(item);
+  }
+
+  /**
+   * 偏差项录入：只需填实测值，正常值从设备配置自动带入并只读。
+   * 文档要求不要在表里自行设定阈值，所以这里不允许手改参考值。
+   */
+  function renderDeviation(item: EquipmentCheckItem) {
+    const spec = DEVIATION_SPECS[item.key];
+    const measured = inspection?.numericValues?.[item.key] ?? '';
+    const reference = referenceValueOf(item.key);
+    const result: DeviationResult | null = computeDeviation(item.key, measured, reference);
+    const missingReference = reference.trim() === '';
+
+    return (
+      <View>
+        <View className="flex-row gap-2">
+          <View className="flex-1">
+            <Text className="text-text-muted text-xs mb-1">{spec?.measuredLabel ?? '实测值'}</Text>
+            <View className="flex-row items-stretch border border-border rounded-sm overflow-hidden">
+              <TextInput
+                className="flex-1 h-[50px] bg-input-bg px-3 text-text"
+                style={{ fontFamily: Fonts.display, fontSize: 18 }}
+                value={measured}
+                onChangeText={(t) => handleNumericChange(item.key, t)}
+                editable={!readOnly && !submitted}
+                keyboardType="decimal-pad"
+                placeholder="请输入"
+                placeholderTextColor={Colors.textMuted}
+              />
+              {item.unit && (
+                <View className="px-2 items-center justify-center bg-surface border-l border-border min-w-[48px]">
+                  <Text className="text-text-secondary text-sm">{item.unit}</Text>
+                </View>
+              )}
+            </View>
+          </View>
+          <View className="flex-1">
+            <View className="flex-row items-center mb-1">
+              <Text className="text-text-muted text-xs flex-1" numberOfLines={1}>
+                {spec?.referenceLabel ?? '正常值'}
+              </Text>
+              <Ionicons name="lock-closed" size={10} color={Colors.textMuted} />
+            </View>
+            <View
+              className={`flex-row items-stretch border rounded-sm overflow-hidden ${
+                missingReference ? 'border-warning bg-amber-muted' : 'border-border bg-surface-light'
+              }`}
+            >
+              <View className="flex-1 h-[50px] px-3 justify-center">
+                <Text
+                  className="text-text"
+                  style={{ fontFamily: Fonts.display, fontSize: 18 }}
+                >
+                  {missingReference ? '未配置' : reference}
+                </Text>
+              </View>
+              {item.unit && !missingReference && (
+                <View className="px-2 items-center justify-center bg-surface border-l border-border min-w-[48px]">
+                  <Text className="text-text-secondary text-sm">{item.unit}</Text>
+                </View>
+              )}
+            </View>
+          </View>
+        </View>
+        {result ? (
+          <View
+            className={`mt-2 px-3 py-2 rounded-sm border ${
+              result.deviated ? 'border-error bg-error/5' : 'border-success bg-success/5'
+            }`}
+          >
+            <Text className={`text-sm ${result.deviated ? 'text-error' : 'text-success'}`}>
+              {result.deviated ? '偏离' : '正常'} · 偏差 {result.percent > 0 ? '+' : ''}
+              {result.percent.toFixed(1)}%（容许 ±{result.tolerancePercent}%）
+            </Text>
+          </View>
+        ) : missingReference ? (
+          <View className="mt-2">
+            <Text className="text-warning text-xs leading-5">
+              正常值尚未配置，无法判定。正常值只能从设备配置带入，不在检查表里手填。
+            </Text>
+            {!readOnly && (
+              <Pressable
+                onPress={() => router.push('/equipment-config' as never)}
+                className="flex-row items-center gap-1.5 mt-2 self-start px-3 py-2 rounded-sm border border-warning bg-amber-muted"
+              >
+                <Ionicons name="construct-outline" size={14} color={Colors.warning} />
+                <Text className="text-warning text-xs font-semibold">去设备配置填写设定值</Text>
+              </Pressable>
+            )}
+          </View>
+        ) : (
+          <Text className="text-text-muted text-xs mt-2 leading-5">
+            填写实测值后自动判定。
+          </Text>
+        )}
+      </View>
+    );
   }
 
   function renderBdnPhoto() {
@@ -498,10 +824,15 @@ export default function StepsScreen() {
               {!photoLocked && !readOnly && (
                 <Pressable
                   onPress={handleTakeBdnPhoto}
+                  disabled={bdnScanning}
                   className="flex-row items-center gap-1.5 px-3 py-2 rounded-sm border border-border bg-surface"
                 >
-                  <Ionicons name="refresh" size={14} color={Colors.textSecondary} />
-                  <Text className="text-text-secondary text-xs">重新拍摄</Text>
+                  {bdnScanning ? (
+                    <ActivityIndicator size="small" color={Colors.textSecondary} />
+                  ) : (
+                    <Ionicons name="refresh" size={14} color={Colors.textSecondary} />
+                  )}
+                  <Text className="text-text-secondary text-xs">{bdnScanning ? '正在提取' : '重新拍摄'}</Text>
                 </Pressable>
               )}
             </>
@@ -514,11 +845,36 @@ export default function StepsScreen() {
             <PressableScale
               className="flex-row items-center justify-center gap-2 h-[52px] flex-1 rounded-sm border border-border-strong bg-input-bg"
               onPress={handleTakeBdnPhoto}
+              disabled={bdnScanning}
             >
-              <Ionicons name="camera" size={18} color={Colors.accent} />
-              <Text className="text-text text-sm">拍摄 BDN 燃油信息</Text>
+              {bdnScanning ? (
+                <ActivityIndicator size="small" color={Colors.accent} />
+              ) : (
+                <Ionicons name="camera" size={18} color={Colors.accent} />
+              )}
+              <Text className="text-text text-sm">{bdnScanning ? '正在提取' : '拍摄 BDN 燃油信息'}</Text>
             </PressableScale>
           )}
+        </View>
+        <BdnSulfurLine check={bdnVerdict} scanned={bdnScanned} />
+        <View className="mt-3 border-t border-hairline">
+          {bdnFieldsWithFallback(session?.bdnExtracted ?? []).map((field) => {
+            const missing = field.value === BDN_NOT_SCANNED;
+            return (
+              <View
+                key={field.name}
+                className="flex-row items-center justify-between py-2 border-b border-hairline"
+              >
+                <Text className="text-text-secondary text-xs">{field.name}</Text>
+                <Text
+                  className={`text-xs ${missing ? 'text-text-muted' : 'text-text font-mono'}`}
+                  numberOfLines={1}
+                >
+                  {field.value}
+                </Text>
+              </View>
+            );
+          })}
         </View>
       </View>
     );
@@ -612,4 +968,154 @@ export default function StepsScreen() {
       </View>
     );
   }
+}
+
+const DATA_SOURCES: DataSource[] = ['自动采集', '仪表实测', '人工记录', '估算', '缺失'];
+const RANK_COLOR = { low: Colors.success, medium: Colors.warning, high: Colors.error };
+
+/**
+ * BDN 硫含量判定结果。
+ * 只显示硫含量这一项的结论，其余识别到的燃油信息不参与判定。
+ * 没扫描或没读到硫含量时，明确显示「未扫描到对应数据」，不猜结论。
+ */
+function BdnSulfurLine({ check, scanned }: { check: SulfurCheck; scanned: boolean }) {
+  const ok = check.verdict === '合格';
+  const bad = check.verdict === '不合格';
+  const color = ok ? Colors.success : bad ? Colors.error : Colors.textMuted;
+  const icon = ok ? 'checkmark-circle' : bad ? 'alert-circle' : 'remove-circle-outline';
+
+  return (
+    <View
+      className="flex-row items-start mt-3 px-3 py-2 rounded-sm border"
+      style={{
+        borderColor: ok ? Colors.success : bad ? Colors.error : Colors.border,
+        backgroundColor: ok ? 'rgba(31,143,95,0.08)' : bad ? 'rgba(214,69,69,0.08)' : Colors.surfaceLight,
+      }}
+    >
+      <Ionicons name={icon} size={16} color={color} style={{ marginTop: 1 }} />
+      <View className="flex-1 ml-2">
+        <Text className="text-sm font-semibold" style={{ color }}>
+          {ok ? '硫含量合格' : bad ? '硫含量不合格' : '未扫描到对应数据'}
+        </Text>
+        <Text className="text-text-secondary text-xs mt-1 leading-5">
+          {ok || bad
+            ? describeSulfur(check)
+            : scanned
+              ? `BDN 照片里没有读到硫含量这一项，无法判定。限值 ≤${SULFUR_LIMIT}。`
+              : `还没有识别到硫含量。拍摄 BDN 燃油信息照片后自动判定，限值 ≤${SULFUR_LIMIT}。`}
+        </Text>
+        {bad ? (
+          <Text className="text-error text-xs mt-1 leading-5">
+            按文档要求，BDN 不满足要求时本节点风险按否决处理，请上报船长。
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function StageSection({
+  stage,
+  locked,
+  assessment,
+  onChange,
+}: {
+  stage: StageRecord | undefined;
+  locked: boolean;
+  assessment: NodeRiskAssessment | null;
+  onChange: (patch: Partial<StageRecord>) => void;
+}) {
+  return (
+    <View className="mb-2">
+      <View className="flex-row items-center mb-2">
+        <Ionicons name="alert-circle-outline" size={15} color={Colors.textMuted} />
+        <Text className="text-text-secondary font-mono-bold text-sm tracking-widest ml-2">
+          阶段记录
+        </Text>
+        <View className="h-[1px] flex-1 bg-border-strong ml-3" />
+      </View>
+      <Text className="text-text text-sm mb-2">数据来源</Text>
+      <ChipRow
+        options={DATA_SOURCES}
+        value={stage?.dataSource}
+        locked={locked}
+        onChange={(dataSource) => onChange({ dataSource })}
+      />
+      {stage?.dataSource === '缺失' ? (
+        <Text className="text-text-muted text-xs mt-2 leading-5">
+          缺失数据不能按正常处理。
+        </Text>
+      ) : null}
+      <Text className="text-text text-sm mt-4 mb-2">本阶段事件</Text>
+      <TextInput
+        className="min-h-[88px] border border-border rounded-sm bg-input-bg px-4 py-3 text-text"
+        style={{ fontFamily: Fonts.body, fontSize: 15, textAlignVertical: 'top' }}
+        editable={!locked}
+        multiline
+        value={stage?.events ?? ''}
+        onChangeText={(events) => onChange({ events })}
+        placeholder="换油、阀门、滤器、报警、故障和处置"
+        placeholderTextColor={Colors.textMuted}
+      />
+      {assessment ? (
+        <View className="mt-4 rounded-sm border border-border bg-surface px-4 py-3">
+          <Text className="text-text-muted text-xs">本阶段风险等级</Text>
+          <Text
+            className="font-display text-lg mt-1"
+            style={{ color: RANK_COLOR[assessment.rank] }}
+          >
+            {RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
+          </Text>
+          <Text className="text-text-secondary text-sm mt-3">可能的危险</Text>
+          <Text className="text-text text-sm mt-1 leading-5">{assessment.hazard}</Text>
+          <Text className="text-text-secondary text-sm mt-3">预防或处置</Text>
+          <Text className="text-text text-sm mt-1 leading-5">{assessment.measure}</Text>
+          <Text className="text-text-muted text-xs mt-3 leading-5">
+            上一节点故障：{assessment.previousFault} · 风险{assessment.closed}
+          </Text>
+        </View>
+      ) : (
+        <Text className="text-text-muted text-xs mt-4 leading-5">
+          完成本节点检查后，系统给出风险等级。
+        </Text>
+      )}
+    </View>
+  );
+}
+
+function ChipRow<T extends string>({
+  options,
+  value,
+  locked,
+  onChange,
+}: {
+  options: readonly T[];
+  value: T | undefined;
+  locked: boolean;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      {options.map((option) => {
+        const active = value === option;
+        return (
+          <Pressable
+            key={option}
+            disabled={locked}
+            onPress={() => {
+              Haptics.selectionAsync();
+              onChange(option);
+            }}
+            className={`px-3 py-2 rounded-sm border ${
+              active ? 'border-accent bg-accent-muted' : 'border-border bg-surface'
+            }`}
+          >
+            <Text className={`text-sm ${active ? 'text-accent' : 'text-text-secondary'}`}>
+              {option}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
 }

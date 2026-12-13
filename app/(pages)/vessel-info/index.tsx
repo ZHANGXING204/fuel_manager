@@ -4,6 +4,7 @@ import PressableScale from '@/components/PressableScale';
 import { Colors, Fonts } from '@/lib/theme';
 import {
   EDITABLE_VESSEL_FIELDS,
+  EMPTY_VESSEL,
   loadVesselInfo,
   saveVesselInfo,
   type VesselInfo,
@@ -20,33 +21,37 @@ interface FieldMeta {
   label: string;
   unit?: string;
   editable: boolean;
+  options?: string[];
 }
 
 const FIELDS: FieldMeta[] = [
+  { key: 'recordNo', label: '记录编号', editable: true },
+  { key: 'voyageRoute', label: '航次起点—终点', editable: true },
+  { key: 'ecaEntryPlan', label: '计划进入控制区时间', editable: true },
+  { key: 'plannedChangeover', label: '计划换油开始/完成时间', editable: true },
+  { key: 'changeoverLocation', label: '换油地点/水域', editable: true },
+  { key: 'recorder', label: '记录责任人', editable: true },
   { key: 'shipName', label: '船名', editable: true },
   { key: 'imoNumber', label: 'IMO号', editable: true },
   { key: 'shipType', label: '船型', editable: true },
-  { key: 'draft', label: '吃水', unit: 'm', editable: true },
+  { key: 'buildYear', label: '建造年份', editable: true },
+  { key: 'grossTonnage', label: '总吨', unit: 'GT', editable: true },
   { key: 'deadweight', label: '载重吨', unit: 't', editable: true },
+  { key: 'dimensions', label: '船长/船宽/型深（m）', editable: true },
+  { key: 'draftBow', label: '艏吃水', unit: 'm', editable: true },
+  { key: 'draftStern', label: '艉吃水', unit: 'm', editable: true },
+  { key: 'draft', label: '平均吃水', unit: 'm', editable: true },
   { key: 'engineModel', label: '主机型号', editable: true },
-  { key: 'nominalPower', label: '名义功率', unit: 'kW', editable: true },
+  { key: 'engineForm', label: '主机形式', editable: true, options: ['二冲程低速', '四冲程中速', '其他'] },
+  { key: 'nominalPower', label: '主机额定功率', unit: 'kW', editable: true },
   { key: 'minStableRpm', label: '当前主机最低稳定转速', unit: 'r/min', editable: true },
   { key: 'maxContinuousPower', label: '当前主机最大持续功率', unit: 'kW', editable: true },
   { key: 'asternResponseTime', label: '当前正常倒车响应时间', unit: 's', editable: true },
+  { key: 'fuelSystemStructure', label: '燃油系统结构', editable: true, options: ['单管', '双管', '混合式', '其他'] },
+  { key: 'changeoverControl', label: '转换控制方式', editable: true, options: ['手动', '自动', '半自动'] },
+  { key: 'shipTimeOffsetHours', label: '船时校正（小时，可负）', editable: true },
+  { key: 'remarks', label: '特殊说明/既往故障', editable: true },
 ];
-
-const EMPTY_VESSEL: VesselInfo = {
-  shipName: '',
-  imoNumber: '',
-  shipType: '',
-  draft: '',
-  deadweight: '',
-  engineModel: '',
-  nominalPower: '',
-  minStableRpm: '',
-  maxContinuousPower: '',
-  asternResponseTime: '',
-};
 
 /**
  * 船舶基础信息查看 / 编辑页，所有字段均可编辑并持久化到本地。
@@ -164,7 +169,26 @@ export default function VesselInfoScreen() {
                 </View>
               )}
             </View>
-            {editing && field.editable ? (
+            {editing && field.editable && field.options ? (
+              <View className="flex-row flex-wrap gap-2">
+                {field.options.map((option) => {
+                  const active = values[field.key] === option;
+                  return (
+                    <PressableScale
+                      key={option}
+                      onPress={() => setValue(field.key, option)}
+                      className={`px-3 py-2 rounded-sm border ${
+                        active ? 'border-accent bg-accent-muted' : 'border-border bg-surface'
+                      }`}
+                    >
+                      <Text className={`text-sm ${active ? 'text-accent' : 'text-text-secondary'}`}>
+                        {option}
+                      </Text>
+                    </PressableScale>
+                  );
+                })}
+              </View>
+            ) : editing && field.editable ? (
               <View className="flex-row items-stretch border border-border rounded-md overflow-hidden">
                 <TextInput
                   className="flex-1 h-[52px] bg-input-bg px-4 text-text"

@@ -1,10 +1,9 @@
 import PageHeader from '@/components/PageHeader';
 import { formatDateTimeShort } from '@/lib/data';
 import {
-  evaluateInspection,
-  getCurrentRiskFactors,
+  assessNodeRisk,
   getLatestInspection,
-  rankFromR,
+  isInspectionComplete,
   type CurrentRiskFactor,
   type RiskRank,
 } from '@/lib/equipment-check';
@@ -45,7 +44,7 @@ const RANK_CONTENT: Record<
   },
   high: {
     label: '高风险',
-    description: '出现影响动力或安全操纵的异常，需要采取措施。',
+    description: '可能影响燃油供给、主机稳定运行或航行安全，需要按处置建议采取措施。',
     color: Colors.error,
     foreground: '#FFFFFF',
     secondary: 'rgba(255,255,255,0.78)',
@@ -104,15 +103,20 @@ export default function RiskFactorsScreen() {
   const selected = selectedInspection && selectedNodeName
     ? { nodeName: selectedNodeName, inspection: selectedInspection }
     : null;
-  const evaluation = selected
-    ? evaluateInspection(selected.inspection, selected.nodeName, session?.fuelSystem)
+  const ready = !!(
+    selected
+    && session
+    && isInspectionComplete(
+      selected.inspection,
+      !!session.bdnPhotoUri,
+      (session.keyNodes?.names ?? [])[0] === selected.nodeName,
+    )
+  );
+  const assessment = ready && session && selected
+    ? assessNodeRisk(session, selected.nodeName)
     : null;
-  const factors = selected ? getCurrentRiskFactors(selected.inspection) : [];
-  const rank = evaluation
-    ? factors.length === 0
-      ? 'low'
-      : rankFromR(evaluation.score)
-    : null;
+  const factors = selected ? (assessment?.factors ?? []) : [];
+  const rank = assessment?.rank ?? null;
   const rankContent = rank ? RANK_CONTENT[rank] : null;
   const recordedAt = selected
     ? session?.inspectionCompletedAt?.[selected.nodeName] ?? session?.updatedAt
@@ -184,6 +188,11 @@ export default function RiskFactorsScreen() {
               >
                 {rankContent.label}
               </Text>
+              {assessment ? (
+                <Text className="text-sm mt-1" style={{ color: rankContent.secondary }}>
+                  安全评价：{assessment.safetyLevel} · 风险{assessment.closed}
+                </Text>
+              ) : null}
               <Text
                 className="text-sm leading-6 mt-2"
                 style={{ color: rankContent.secondary }}
@@ -250,12 +259,14 @@ export default function RiskFactorsScreen() {
         ) : (
           <View className="px-5 pt-5">
             <Text className="text-text-muted font-display-black text-3xl">
-              {readOnly && selectedNodeName ? '该节点暂无风险结果' : '暂无风险结果'}
+              {selected ? '风险等级待生成' : readOnly ? '该节点暂无风险结果' : '暂无风险结果'}
             </Text>
             <Text className="text-text-secondary text-sm mt-3 leading-6">
-              {readOnly
-                ? '该节点尚未保存设备检查记录。'
-                : '完成任一关键节点的检查填写后，当前风险因素将在此更新'}
+              {selected
+                ? '完成本节点检查后，系统给出风险等级。'
+                : readOnly
+                  ? '该节点尚未保存设备检查记录。'
+                  : '完成任一关键节点的检查填写后，当前风险因素将在此更新'}
             </Text>
             <View className="border-t border-border-strong mt-6" />
           </View>
@@ -283,6 +294,9 @@ function RiskFactorRow({
         </Text>
         <Text className="text-text font-display text-md mt-1.5">{factor.title}</Text>
         <Text className="text-text-secondary text-sm mt-1 leading-5">{factor.detail}</Text>
+        {factor.advice ? (
+          <Text className="text-text-secondary text-sm mt-1 leading-5">{factor.advice}</Text>
+        ) : null}
       </View>
     </View>
   );

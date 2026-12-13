@@ -1,32 +1,43 @@
 import { dateAfterHours } from './changeover-progress';
+import { bdnFieldsWithFallback } from './bdn-extract';
 import { formatDateTimeShort, formatTime } from './data';
-import { EQUIPMENT_CHECK_ITEMS } from './equipment-check';
+import { describeSulfur, judgeSulfur } from './fuel-compliance';
+import { preparationSafety, type EquipmentRecord } from './equipment-catalog';
+import {
+  assessNodeRisk,
+  EQUIPMENT_CHECK_ITEMS,
+  isInspectionComplete,
+  RISK_RANK_LABEL,
+} from './equipment-check';
 import type { EquipmentInspection, Session } from './types';
 import type { VesselInfo } from './vessel';
+import { parseOffsetHours, shiftIso } from './ship-time';
 
 const MISSING = '未记录';
 
 const VESSEL_FIELDS: { key: keyof VesselInfo; label: string; unit?: string }[] = [
+  { key: 'recordNo', label: '记录编号' },
+  { key: 'voyageRoute', label: '航次起点—终点' },
+  { key: 'recorder', label: '记录责任人' },
   { key: 'shipName', label: '船名' },
   { key: 'imoNumber', label: 'IMO号' },
   { key: 'shipType', label: '船型' },
-  { key: 'draft', label: '吃水', unit: 'm' },
+  { key: 'buildYear', label: '建造年份' },
+  { key: 'grossTonnage', label: '总吨', unit: 'GT' },
   { key: 'deadweight', label: '载重吨', unit: 't' },
+  { key: 'dimensions', label: '船长/船宽/型深', unit: 'm' },
+  { key: 'draftBow', label: '艏吃水', unit: 'm' },
+  { key: 'draftStern', label: '艉吃水', unit: 'm' },
+  { key: 'draft', label: '平均吃水', unit: 'm' },
   { key: 'engineModel', label: '主机型号' },
-  { key: 'nominalPower', label: '名义功率', unit: 'kW' },
-  { key: 'minStableRpm', label: '当前主机最低稳定转速', unit: 'r/min' },
-  { key: 'maxContinuousPower', label: '当前主机最大持续功率', unit: 'kW' },
-  { key: 'asternResponseTime', label: '当前正常倒车响应时间', unit: 's' },
-];
-
-/** 与燃油系统页的 6 项清单保持一致。 */
-const FUEL_SYSTEM_ITEMS: { key: string; label: string }[] = [
-  { key: 'autoChangeover', label: '是否有自动燃油转换控制系统' },
-  { key: 'viscosityControl', label: '是否有燃油黏度控制' },
-  { key: 'autoTempControl', label: '是否有自动温控' },
-  { key: 'pressureMonitor', label: '是否有燃油压力监测' },
-  { key: 'remoteAlarm', label: '是否有远程报警' },
-  { key: 'autoSwitchBack', label: '是否可以自动切换回原燃油' },
+  { key: 'engineForm', label: '主机形式' },
+  { key: 'nominalPower', label: '主机额定功率', unit: 'kW' },
+  { key: 'fuelSystemStructure', label: '燃油系统结构' },
+  { key: 'changeoverControl', label: '转换控制方式' },
+  { key: 'ecaEntryPlan', label: '计划进入控制区时间' },
+  { key: 'plannedChangeover', label: '计划换油开始/完成时间' },
+  { key: 'changeoverLocation', label: '换油地点/水域' },
+  { key: 'remarks', label: '特殊说明/既往故障' },
 ];
 
 export interface SheetField {
@@ -35,6 +46,8 @@ export interface SheetField {
 }
 
 export interface SheetTable {
+  /** 表格上方的小标题，一个区块里有多张表时用来区分 */
+  title?: string;
   columns: string[];
   rows: string[][];
 }
@@ -42,7 +55,8 @@ export interface SheetTable {
 export interface SheetBlock {
   title: string;
   fields?: SheetField[];
-  table?: SheetTable;
+  /** 按顺序渲染的多张表，例如阶段风险因素和阶段检查记录 */
+  tables?: SheetTable[];
   note?: string;
 }
 
@@ -63,6 +77,7 @@ export interface BuildProcessSheetInput {
   completedAt?: string;
   exportedAt?: string;
   sampleNote?: string;
+  equipment?: EquipmentRecord[];
 }
 
 function filled(value: string | undefined, unit?: string): string {
@@ -94,6 +109,8 @@ function inspectionValue(itemKey: string, inspection: EquipmentInspection | unde
 export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDocument {
   const exportedAt = input.exportedAt ?? new Date().toISOString();
   const { session, vessel } = input;
+  const offsetHours = parseOffsetHours(vessel?.shipTimeOffsetHours);
+  const stamp = (value: string) => formatDateTimeShort(shiftIso(value, offsetHours));
   const names = session.keyNodes?.names ?? [];
   const times = session.keyNodes?.times ?? [];
   const checkItems = EQUIPMENT_CHECK_ITEMS.filter(
@@ -109,10 +126,10 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       label: '理论换油时间',
       value: Number.isFinite(session.formulaParams.T) ? formatTime(session.formulaParams.T) : MISSING,
     },
-    { label: '换油开始时间', value: formatDateTimeShort(session.createdAt) },
+    { label: '换油开始时间', value: stamp(session.createdAt) },
     {
       label: input.completedAt ? '归档时间' : '导出时状态',
-      value: input.completedAt ? formatDateTimeShort(input.completedAt) : '进行中',
+      value: input.completedAt ? stamp(input.completedAt) : '进行中',
     },
   ];
 
@@ -122,16 +139,24 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
         const planned = dateAfterHours(session.createdAt, times[index] ?? 0);
         return [
           name,
-          `${formatDateTimeShort(planned)}（+${formatTime(times[index] ?? 0)}）`,
-          submittedAt ? formatDateTimeShort(submittedAt) : MISSING,
+          `${stamp(planned.toISOString())}（+${formatTime(times[index] ?? 0)}）`,
+          submittedAt ? stamp(submittedAt) : MISSING,
         ];
       })
     : [['未记录', MISSING, MISSING]];
 
-  const fuelRows = FUEL_SYSTEM_ITEMS.map((item) => {
-    const answer = session.fuelSystem?.checklist?.[item.key];
-    return [item.label, answer === true ? '是' : answer === false ? '否' : MISSING];
-  });
+  const equipment = input.equipment ?? [];
+  const filledEquipment = equipment.filter((item) =>
+    [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => value.trim() !== ''),
+  );
+  const fuelRows = filledEquipment.length
+    ? filledEquipment.map((item) => [
+        item.name,
+        item.setpoint.trim() ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}` : MISSING,
+        item.status || MISSING,
+        [item.spec, item.lastService, item.remark].filter((value) => value.trim()).join('；') || MISSING,
+      ])
+    : [['未记录', MISSING, MISSING, MISSING]];
 
   const blocks: SheetBlock[] = [
     {
@@ -144,17 +169,43 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
     {
       title: '换油计划',
       fields: planFields,
-      table: {
-        columns: ['节点', '计划时间', '提交时间'],
-        rows: nodeRows,
-      },
+      tables: [
+        {
+          columns: ['节点', '计划时间', '提交时间'],
+          rows: nodeRows,
+        },
+      ],
     },
     {
       title: '燃油系统',
-      table: {
-        columns: ['项目', '记录'],
-        rows: fuelRows,
-      },
+      fields: [
+        { label: '准备阶段安全评估', value: preparationSafety(equipment) },
+      ],
+      tables: [
+        {
+          columns: ['设备', '设定值', '状态', '备注'],
+          rows: fuelRows,
+        },
+      ],
+    },
+    {
+      title: '燃油信息',
+      fields: [
+        {
+          label: '硫含量合规判定',
+          value: describeSulfur(judgeSulfur(session.bdnExtracted ?? [])),
+        },
+      ],
+      tables: [
+        {
+          title: 'BDN 识别结果',
+          columns: ['项目', '识别值'],
+          rows: bdnFieldsWithFallback(session.bdnExtracted ?? []).map((field) => [
+            field.name,
+            field.value,
+          ]),
+        },
+      ],
     },
   ];
 
@@ -168,19 +219,51 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       const inspection = session.inspections?.[name];
       const submittedAt = session.inspectionCompletedAt?.[name];
       const planned = dateAfterHours(session.createdAt, times[index] ?? 0);
+      const stage = session.stageRecords?.[name];
+      const assessment = inspection && isInspectionComplete(inspection, !!session.bdnPhotoUri, index === 0)
+        ? assessNodeRisk(session, name)
+        : null;
+      const factorRows = !assessment
+        ? [[MISSING, MISSING, MISSING, MISSING]]
+        : assessment.factors.length
+          ? assessment.factors.map((factor) => [
+              factor.equipment,
+              factor.title,
+              factor.detail,
+              factor.advice || MISSING,
+            ])
+          : [['—', '未发现风险因素', '—', '继续按计划监视。']];
       blocks.push({
         title: name,
-        note: `计划时间 ${formatDateTimeShort(planned)} · 提交时间 ${
-          submittedAt ? formatDateTimeShort(submittedAt) : MISSING
+        note: `计划时间 ${stamp(planned.toISOString())} · 提交时间 ${
+          submittedAt ? stamp(submittedAt) : MISSING
         }`,
-        table: {
-          columns: ['设备', '检查项目', '记录'],
-          rows: checkItems.map((item) => [
-            item.equipment,
-            item.item,
-            inspectionValue(item.key, inspection, item.unit),
-          ]),
-        },
+        fields: [
+          { label: '数据来源', value: stage?.dataSource || MISSING },
+          { label: '上个节点故障', value: assessment?.previousFault ?? (index === 0 ? '无' : MISSING) },
+          { label: '阶段事件', value: stage?.events?.trim() || MISSING },
+          { label: '风险等级', value: assessment ? RISK_RANK_LABEL[assessment.rank] : MISSING },
+          { label: '安全评价', value: assessment?.safetyLevel || MISSING },
+          { label: '可能的危险', value: assessment?.hazard || MISSING },
+          { label: '预防或处置', value: assessment?.measure || MISSING },
+          { label: '风险闭环', value: assessment?.closed || MISSING },
+        ],
+        tables: [
+          {
+            title: `本阶段风险因素（${assessment?.factors.length ?? 0} 项）`,
+            columns: ['设备', '风险因素', '记录', '处置建议'],
+            rows: factorRows,
+          },
+          {
+            title: '本阶段设备检查记录',
+            columns: ['设备', '检查项目', '记录'],
+            rows: checkItems.map((item) => [
+              item.equipment,
+              item.item,
+              inspectionValue(item.key, inspection, item.unit),
+            ]),
+          },
+        ],
       });
     });
   }
@@ -188,8 +271,8 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
   return {
     title: '船舶换油流程记录',
     status: input.completedAt ? '已归档' : '进行中',
-    exportedAt: formatDateTimeShort(exportedAt),
-    startedAt: formatDateTimeShort(session.createdAt),
+    exportedAt: formatDateTimeShort(shiftIso(exportedAt, offsetHours)),
+    startedAt: stamp(session.createdAt),
     blocks,
     sampleNote: input.sampleNote,
   };

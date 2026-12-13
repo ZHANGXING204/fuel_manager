@@ -1,4 +1,3 @@
-import HomeCertificateEntry from '@/components/HomeCertificateEntry';
 import HomeHero, { type RiskLevel } from '@/components/HomeHero';
 import HomeHistoryList from '@/components/HomeHistoryList';
 import HomeProgressMonitor from '@/components/HomeProgressMonitor';
@@ -91,7 +90,6 @@ export default function HomeScreen() {
           risk={deriveRisk(savedSession, vesselFilled)}
           hasInspection={Object.keys(savedSession?.inspections ?? {}).length > 0}
         />
-        <HomeCertificateEntry />
         {ready ? (
           <HomeProgressMonitor key={savedSession?.createdAt ?? 'no-session'} />
         ) : null}

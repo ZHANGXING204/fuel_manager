@@ -1,4 +1,4 @@
-import type { ProcessSheetDocument, SheetBlock } from './process-sheet';
+import type { ProcessSheetDocument, SheetBlock, SheetTable } from './process-sheet';
 
 function escapeHtml(value: string): string {
   return value
@@ -6,6 +6,19 @@ function escapeHtml(value: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function renderTable(table: SheetTable): string {
+  const caption = table.title ? `<p class="table-title">${escapeHtml(table.title)}</p>` : '';
+  return `${caption}<table class="grid">
+        <thead><tr>${table.columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead>
+        <tbody>${table.rows
+          .map(
+            (row) =>
+              `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
+          )
+          .join('')}</tbody>
+      </table>`;
 }
 
 function renderBlock(block: SheetBlock): string {
@@ -18,22 +31,12 @@ function renderBlock(block: SheetBlock): string {
         .join('')}</table>`
     : '';
   const note = block.note ? `<p class="note">${escapeHtml(block.note)}</p>` : '';
-  const table = block.table
-    ? `<table class="grid">
-        <thead><tr>${block.table.columns.map((column) => `<th>${escapeHtml(column)}</th>`).join('')}</tr></thead>
-        <tbody>${block.table.rows
-          .map(
-            (row) =>
-              `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`,
-          )
-          .join('')}</tbody>
-      </table>`
-    : '';
+  const tables = (block.tables ?? []).map(renderTable).join('');
   return `<section>
     <h2>${escapeHtml(block.title)}</h2>
     ${note}
     ${fields}
-    ${table}
+    ${tables}
   </section>`;
 }
 
@@ -74,6 +77,12 @@ export function renderProcessSheetHtml(sheet: ProcessSheetDocument): string {
     tr { break-inside: avoid; }
     thead { display: table-header-group; }
     .note { margin: 0 0 6px; color: #526170; }
+    .table-title {
+      margin: 10px 0 0;
+      color: #3d4c5c;
+      font-size: 11px;
+      font-weight: 600;
+    }
     table { width: 100%; border-collapse: collapse; margin-top: 6px; }
     th, td {
       border: 1px solid #c5ced6;

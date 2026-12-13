@@ -13,15 +13,18 @@ import {
 } from '@/lib/changeover-progress';
 import { formatDateTimeShort, formatTime } from '@/lib/data';
 import {
-  evaluateInspection,
-  getCurrentRiskFactors,
+  assessNodeRisk,
   getLatestInspection,
-  rankFromR,
+  isInspectionComplete,
+  RISK_RANK_LABEL,
 } from '@/lib/equipment-check';
 import { clearSession, loadSession } from '@/lib/storage';
 import { getHistoryById } from '@/lib/history';
 import { clearPhotoCache } from '@/lib/photos';
+import { saveProcessSheetPdf } from '@/lib/export-process-sheet';
 import { archiveSession, canArchiveSession, shouldAutoArchive } from '@/lib/session-archive';
+import { parseOffsetHours, shiftIso } from '@/lib/ship-time';
+import { loadVesselInfo } from '@/lib/vessel';
 import { Colors } from '@/lib/theme';
 import type { Session } from '@/lib/types';
 import { Ionicons } from '@expo/vector-icons';
@@ -63,6 +66,7 @@ export default function FlowDetailScreen() {
   const readOnly = !!historyId;
   const [session, setSession] = useState<Session | null>(null);
   const [now, setNow] = useState(0);
+  const [shipOffsetHours, setShipOffsetHours] = useState(0);
   const [archivedDurationMs, setArchivedDurationMs] = useState<number | null>(null);
   const autoArchiving = useRef(false);
 
@@ -93,6 +97,8 @@ export default function FlowDetailScreen() {
           router.replace('/');
           return;
         }
+        const vessel = await loadVesselInfo();
+        setShipOffsetHours(parseOffsetHours(vessel?.shipTimeOffsetHours));
         setSession(loaded);
         setArchivedDurationMs(durationMs);
         setNow(displayNow);
@@ -177,21 +183,23 @@ export default function FlowDetailScreen() {
   const confirmFinishFlow = () => {
     if (!canArchiveSession(session)) return;
     showDialog({
-      title: '结束并归档流程？',
-      message: '结束后当前流程将移入首页历史记录，不能再继续填写或修改。',
+      title: '结束并上传？',
+      message: '全部节点已填写。结束后会保存记录表并上传，这条流程进入首页历史记录，且不能再修改。',
       buttons: [
         { text: '取消', style: 'cancel' },
         {
-          text: '结束流程',
+          text: '结束并上传',
           onPress: async () => {
             try {
+              const vessel = await loadVesselInfo();
+              await saveProcessSheetPdf({ session, vessel });
               await archiveSession(session);
               Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
               router.replace('/');
             } catch {
               showDialog({
-                title: '归档失败',
-                message: '当前流程仍已保留，请稍后重试。',
+                title: '结束失败',
+                message: '记录未能保存或归档，当前流程仍保留，请稍后重试。',
               });
             }
           },
@@ -204,10 +212,10 @@ export default function FlowDetailScreen() {
     Haptics.selectionAsync();
     showDialog({
       title: '流程菜单',
-      message: '全部关键节点提交后可结束并归档流程。',
+      message: '全部关键节点提交后，才能结束流程并上传。中途保存不会进入历史记录。',
       items: [
         {
-          text: '结束流程',
+          text: '结束并上传',
           icon: 'archive-outline',
           disabled: !canArchiveSession(session),
           onPress: confirmFinishFlow,
@@ -225,30 +233,28 @@ export default function FlowDetailScreen() {
   const expectedAt = dateAfterHours(session.createdAt, session.formulaParams.T);
   const nodeNames = session.keyNodes?.names ?? [];
   const nodeTimes = session.keyNodes?.times ?? [];
-  const latestInspection = getLatestInspection(session);
-  const currentRisk = latestInspection
-    ? (() => {
-        const factors = getCurrentRiskFactors(latestInspection.inspection);
-        return factors.length === 0
-          ? 'low'
-          : rankFromR(
-              evaluateInspection(
-                latestInspection.inspection,
-                latestInspection.nodeName,
-                session.fuelSystem,
-              ).score,
-            );
-      })()
+  const nextNodeIndex = nodeNames.findIndex((_, index) => !isNodeComplete(session, index));
+  const nextNodeName = nextNodeIndex >= 0 ? nodeNames[nextNodeIndex] : '';
+  const nextNodeAt = nextNodeIndex >= 0
+    ? dateAfterHours(session.createdAt, nodeTimes[nextNodeIndex] ?? 0)
     : null;
-  const currentRiskFactors = latestInspection
-    ? getCurrentRiskFactors(latestInspection.inspection)
-    : [];
+  const nextRemainHours = nextNodeAt ? (nextNodeAt.getTime() - now) / 3600000 : null;
+  const shipClock = formatDateTimeShort(shiftIso(new Date(now).toISOString(), shipOffsetHours));
+  const latestInspection = getLatestInspection(session);
+  const latestAssessment = latestInspection
+    && isInspectionComplete(
+      latestInspection.inspection,
+      !!session.bdnPhotoUri,
+      (session.keyNodes?.names ?? [])[0] === latestInspection.nodeName,
+    )
+    ? assessNodeRisk(session, latestInspection.nodeName)
+    : null;
+  const currentRisk = latestAssessment?.rank ?? null;
+  const currentRiskFactors = latestAssessment?.factors ?? [];
   const riskColor = currentRisk
     ? { low: Colors.success, medium: Colors.warning, high: Colors.error }[currentRisk]
     : Colors.textMuted;
-  const riskLabel = currentRisk
-    ? { low: '低风险', medium: '中风险', high: '高风险' }[currentRisk]
-    : '待评估';
+  const riskLabel = currentRisk ? RISK_RANK_LABEL[currentRisk] : '待评估';
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -284,7 +290,15 @@ export default function FlowDetailScreen() {
                 预计 {formatTime(session.formulaParams.T)}
               </Text>
               <Text className="text-text-secondary font-display text-sm mt-1 leading-5">
-                {formatDateTimeShort(expectedAt)}
+                {formatDateTimeShort(shiftIso(expectedAt.toISOString(), shipOffsetHours))}
+              </Text>
+              <Text className="text-text-muted text-xs mt-2 leading-5">
+                船时 {shipClock}
+                {nextRemainHours == null
+                  ? ''
+                  : nextRemainHours >= 0
+                    ? ` · 距${nextNodeName}还有 ${formatTime(nextRemainHours)}`
+                    : ` · ${nextNodeName}已超过计划 ${formatTime(-nextRemainHours)}`}
               </Text>
             </View>
           </View>
@@ -441,6 +455,9 @@ export default function FlowDetailScreen() {
                           ? '等待填写'
                           : '完成前一节点后开放'}
                     </Text>
+                    {done ? (
+                      <NodeRiskLine session={session} nodeName={name} />
+                    ) : null}
                   </View>
                   <View className="justify-center pl-3">
                   <Ionicons
@@ -460,6 +477,23 @@ export default function FlowDetailScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function NodeRiskLine({
+  session,
+  nodeName,
+}: {
+  session: Session;
+  nodeName: string;
+}) {
+  const assessment = assessNodeRisk(session, nodeName);
+  if (!assessment) return null;
+  const color = { low: Colors.success, medium: Colors.warning, high: Colors.error }[assessment.rank];
+  return (
+    <Text className="text-sm mt-1 leading-5" style={{ color }}>
+      {RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
+    </Text>
   );
 }
 

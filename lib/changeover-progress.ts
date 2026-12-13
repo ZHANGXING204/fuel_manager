@@ -40,6 +40,7 @@ export function isNodeComplete(session: Session, nodeIndex: number): boolean {
   return isInspectionComplete(
     session.inspections?.[name],
     !!session.bdnPhotoUri,
+    nodeIndex === 0,
   );
 }
 

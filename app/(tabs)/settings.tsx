@@ -31,6 +31,22 @@ export default function SettingsScreen() {
     }, []),
   );
 
+  const handleGuide = () => {
+    Haptics.selectionAsync();
+    showDialog({
+      title: '了解本应用',
+      message: [
+        '记录航次、船舶静态资料和燃油系统设备配置。这些资料可以留给下一航次再改。',
+        '按航行计划设置关键节点：换油前、换油中、换油后，以及进江安全节点。节点不少于 6 个，并预置每个节点的时间。',
+        '每个节点记录设备参数、数据来源和本阶段事件。缺失数据不能按正常处理。',
+        '上一个节点的故障没有解决时，本节点按高风险提示，并给出处置方向。',
+        '每个节点填写安全评价：正常、一般或严重，以及危险和预防措施。',
+        '到理论结束时间后进入历史记录。记录表保留现有版式，供船员和船公司复盘。',
+      ].join('\n'),
+      buttons: [{ text: '知道了' }],
+    });
+  };
+
   const handleAbout = () => {
     Haptics.selectionAsync();
     showDialog({
@@ -123,21 +139,24 @@ export default function SettingsScreen() {
               router.push('/vessel-info' as never);
             }}
           />
-        </Section>
-
-        <Section title="拍照扫描">
           <Row
-            icon="camera-outline"
-            label="拍照扫描"
+            icon="construct-outline"
+            label="设备配置"
             chevron
             onPress={() => {
               Haptics.selectionAsync();
-              router.push('/certificate-scan' as never);
+              router.push('/equipment-config' as never);
             }}
           />
         </Section>
 
         <Section title="关于">
+          <Row
+            icon="book-outline"
+            label="了解本应用"
+            chevron
+            onPress={handleGuide}
+          />
           <Row icon="apps-outline" label="应用版本" value={appVersion} />
           <Row
             icon="information-circle-outline"

@@ -293,6 +293,28 @@ export default function KeyNodesScreen() {
           ))}
         </View>
 
+        {/* 在进江安全节点后追加节点 */}
+        {!readonly && (
+          <Pressable
+            onPress={increaseCount}
+            disabled={count >= MAX_NODES}
+            className={`flex-row items-center justify-center gap-2 mt-2 py-3 px-4 rounded-sm border border-dashed min-h-[52px] ${
+              count >= MAX_NODES ? 'border-border bg-surface opacity-55' : 'border-accent bg-accent-muted'
+            }`}
+          >
+            <Ionicons
+              name="add-circle-outline"
+              size={18}
+              color={count >= MAX_NODES ? Colors.textMuted : Colors.accent}
+            />
+            <Text
+              className={`text-sm ${count >= MAX_NODES ? 'text-text-muted' : 'text-accent font-semibold'}`}
+            >
+              {count >= MAX_NODES ? `最多 ${MAX_NODES} 个节点` : '添加进江安全节点'}
+            </Text>
+          </Pressable>
+        )}
+
         {!timeOrdered && (
           <View className="flex-row items-center gap-2 mt-4">
             <Ionicons name="alert-circle" size={16} color={Colors.error} />

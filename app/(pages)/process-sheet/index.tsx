@@ -1,10 +1,11 @@
 import { useDialog } from '@/components/DialogProvider';
 import PageHeader from '@/components/PageHeader';
 import PressableScale from '@/components/PressableScale';
+import { loadEquipmentCatalog } from '@/lib/equipment-catalog';
 import { saveProcessSheetPdf } from '@/lib/export-process-sheet';
 import { getHistoryById } from '@/lib/history';
 import { getSavedPdf, type SavedPdf } from '@/lib/pdf-store';
-import { buildProcessSheet, type ProcessSheetDocument, type SheetBlock } from '@/lib/process-sheet';
+import { buildProcessSheet, type ProcessSheetDocument, type SheetBlock, type SheetTable } from '@/lib/process-sheet';
 import { sessionRecordId } from '@/lib/session-archive';
 import { loadSession } from '@/lib/storage';
 import { Colors } from '@/lib/theme';
@@ -36,7 +37,10 @@ export default function ProcessSheetScreen() {
     useCallback(() => {
       let active = true;
       const load = async () => {
-        const vesselInfo = await loadVesselInfo();
+        const [vesselInfo, equipment] = await Promise.all([
+          loadVesselInfo(),
+          loadEquipmentCatalog(),
+        ]);
         if (historyId) {
           const record = await getHistoryById(historyId);
           const loaded = record?.session ?? (record
@@ -61,6 +65,7 @@ export default function ProcessSheetScreen() {
             session: loaded,
             vessel: vesselInfo,
             completedAt: record?.completedAt,
+            equipment,
           }));
           return;
         }
@@ -76,7 +81,7 @@ export default function ProcessSheetScreen() {
         setVessel(vesselInfo);
         setCompletedAt(undefined);
         setSavedRecord(await getSavedPdf(sessionRecordId(current)));
-        setSheet(buildProcessSheet({ session: current, vessel: vesselInfo }));
+        setSheet(buildProcessSheet({ session: current, vessel: vesselInfo, equipment }));
       };
       load();
       return () => {
@@ -102,8 +107,8 @@ export default function ProcessSheetScreen() {
       showDialog({
         title: result.uploadStatus === 'uploaded' ? '已保存并上传' : '已保存，未上传',
         message: result.uploadStatus === 'uploaded'
-          ? `PDF 已保存到本机${result.locationLabel}：${result.fileName}，并已上传。`
-          : `PDF 已保存到本机${result.locationLabel}：${result.fileName}。当前网络不可用或服务器未连通，本次记录已标记为未上传，网络恢复后会自动上传。`,
+          ? `PDF 已保存到本机${result.locationLabel}：${result.fileName}，并已上传。这条记录要等流程结束后才会出现在历史记录里。`
+          : `PDF 已保存到本机${result.locationLabel}：${result.fileName}。当前网络不可用或服务器未连通，本次记录已标记为未上传，网络恢复后会自动上传。这条记录要等流程结束后才会出现在历史记录里。`,
       });
     } catch {
       showDialog({
@@ -176,6 +181,40 @@ function Paper({ sheet }: { sheet: ProcessSheetDocument }) {
   );
 }
 
+function TableView({ table }: { table: SheetTable }) {
+  return (
+    <View style={{ marginTop: table.title ? 10 : 8 }}>
+      {table.title ? (
+        <Text style={{ color: '#3D4C5C', fontSize: 11, fontWeight: '600' }}>{table.title}</Text>
+      ) : null}
+      <View style={{ marginTop: 6, borderWidth: 1, borderColor: LINE }}>
+        <View style={{ flexDirection: 'row', backgroundColor: HEAD }}>
+          {table.columns.map((column) => (
+            <Text
+              key={column}
+              style={{ flex: 1, color: INK, fontSize: 11, fontWeight: '600', padding: 6 }}
+            >
+              {column}
+            </Text>
+          ))}
+        </View>
+        {table.rows.map((row, rowIndex) => (
+          <View key={rowIndex} style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: LINE }}>
+            {row.map((cell, cellIndex) => (
+              <Text
+                key={cellIndex}
+                style={{ flex: 1, color: cell === '未记录' ? '#8B97A3' : INK, fontSize: 11, padding: 6, lineHeight: 16 }}
+              >
+                {cell}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 function BlockView({ block }: { block: SheetBlock }) {
   return (
     <View style={{ marginTop: 16 }}>
@@ -193,32 +232,9 @@ function BlockView({ block }: { block: SheetBlock }) {
           <Text style={{ flex: 1, color: INK, fontSize: 12, paddingVertical: 7 }}>{field.value}</Text>
         </View>
       ))}
-      {block.table ? (
-        <View style={{ marginTop: 8, borderWidth: 1, borderColor: LINE }}>
-          <View style={{ flexDirection: 'row', backgroundColor: HEAD }}>
-            {block.table.columns.map((column) => (
-              <Text
-                key={column}
-                style={{ flex: 1, color: INK, fontSize: 11, fontWeight: '600', padding: 6 }}
-              >
-                {column}
-              </Text>
-            ))}
-          </View>
-          {block.table.rows.map((row, rowIndex) => (
-            <View key={`${block.title}-${rowIndex}`} style={{ flexDirection: 'row', borderTopWidth: 1, borderTopColor: LINE }}>
-              {row.map((cell, cellIndex) => (
-                <Text
-                  key={`${rowIndex}-${cellIndex}`}
-                  style={{ flex: 1, color: cell === '未记录' ? '#8B97A3' : INK, fontSize: 11, padding: 6, lineHeight: 16 }}
-                >
-                  {cell}
-                </Text>
-              ))}
-            </View>
-          ))}
-        </View>
-      ) : null}
+      {block.tables?.map((table, index) => (
+        <TableView key={`${table.title ?? 'table'}-${index}`} table={table} />
+      ))}
     </View>
   );
 }

@@ -61,7 +61,7 @@ export interface FuelSystemSelection {
 export interface EquipmentInspection {
   /** BDN 是否满足要求（false = 不满足 → b1=0） */
   b1: boolean;
-  /** 沉淀柜是否无大量沉淀（false = 有大量沉淀 → b2=0） */
+  /** 沉淀柜是否无大量沉淀。只作记录，不进入文档风险公式。 */
   b2: boolean;
   /** 分油机是否故障（true = 故障 → a2=-0.1） */
   a2: boolean;
@@ -69,15 +69,15 @@ export interface EquipmentInspection {
   a3: boolean;
   /** 滤器是否堵塞（true → a4=-0.1） */
   a4: boolean;
-  /** 精滤器是否堵塞（true → a5=-0.1） */
+  /** 精滤器是否堵塞（true → -0.3） */
   a5: boolean;
-  /** 高压泵是否故障（true → a6=-0.5） */
+  /** 高压泵是否故障（true → -0.5） */
   a6: boolean;
-  /** 主机排气温度是否不正常（true → a7=-0.3） */
+  /** 主机排气温度是否不正常（true → -0.5） */
   a7: boolean;
-  /** 主机转速是否偏离 ±5%（true → a8=-0.3） */
+  /** 主机转速是否偏离 ±5%（true → -0.5） */
   a8: boolean;
-  /** 主机负荷是否下降 10%（true → a9=-0.3） */
+  /** 主机负荷是否下降 10%（true → -0.5） */
   a9: boolean;
   /** 供应泵压力是否偏离正常值（true → a10=-0.1） */
   a10: boolean;
@@ -91,11 +91,18 @@ export interface EquipmentInspection {
   a21: boolean;
   /** 加热器是否未停止加热（false = 否 → a22=-0.1） */
   a22: boolean;
+  /** 传感器是否报警（true → a19=-0.1） */
+  a19: boolean;
   /**
    * 数值项原始录入（日用柜温度 / 供应泵压力 / 循环泵压力 / 加热器温度）
    * key 为检查项 key，value 为录入的数值字符串
    */
   numericValues: Record<string, string>;
+  /**
+   * 与正常值比较的项的参考值（a3 出口温度、a20 三通阀温度、a8 转速）。
+   * 参考值来自设备配置的设定值，可在此覆盖。
+   */
+  referenceValues?: Record<string, string>;
   /**
    * 各 choice 项勾选的选项原文（key 为检查项 key）
    */
@@ -123,6 +130,10 @@ export interface Session {
    */
   bdnPhotoUri?: string;
   /**
+   * 从 BDN 照片抽出的燃油信息。只存储，界面暂不展示。
+   */
+  bdnExtracted?: BdnExtractedField[];
+  /**
    * 各关键时间节点的检查记录，key 为节点名（与 keyNodes.names 对应）
    */
   inspections?: Record<string, EquipmentInspection>;
@@ -142,4 +153,27 @@ export interface Session {
    * 是否完成
    */
   completed: boolean;
+  /**
+   * 各关键节点的阶段记录：数据来源和本阶段事件。
+   * 风险等级由检查结果生成，不在这里由船员填写。
+   */
+  stageRecords?: Record<string, StageRecord>;
+}
+
+/** 从 BDN 照片抽出的一项燃油信息。 */
+export interface BdnExtractedField {
+  name: string;
+  value: string;
+}
+
+export type DataSource = '自动采集' | '仪表实测' | '人工记录' | '估算' | '缺失';
+export type FaultFollowup = '无' | '已解决' | '未解决';
+export type SafetyLevel = '正常' | '一般' | '严重';
+export type ClosureState = '已闭环' | '未闭环';
+
+/** 一个关键节点上由船员记录的事实。风险等级不在这里填写。 */
+export interface StageRecord {
+  dataSource?: DataSource;
+  /** 换油、阀门、滤器、报警、故障和处置 */
+  events?: string;
 }

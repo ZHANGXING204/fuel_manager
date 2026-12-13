@@ -3,6 +3,7 @@ import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Print from 'expo-print';
 import { Platform } from 'react-native';
+import { loadEquipmentCatalog } from './equipment-catalog';
 import { buildProcessSheet, processSheetFileName, type BuildProcessSheetInput } from './process-sheet';
 import { renderProcessSheetHtml } from './process-sheet-html';
 import { sessionRecordId } from './session-archive';
@@ -45,7 +46,7 @@ export async function saveProcessSheetPdf(input: BuildProcessSheetInput): Promis
     };
   }
 
-  const sheet = buildProcessSheet(input);
+  const sheet = buildProcessSheet({ ...input, equipment: await loadEquipmentCatalog() });
   const printed = await Print.printToFileAsync({
     html: renderProcessSheetHtml(sheet),
     width: 595,

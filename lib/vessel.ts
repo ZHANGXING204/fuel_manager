@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const VESSEL_KEY = '@fuel_changeover_vessel_info';
 
-/** 船舶基础信息。 */
+/** 船舶基础信息。航次和船舶静态资料可留到下一航次再改。 */
 export interface VesselInfo {
   /** 船名 */
   shipName: string;
@@ -10,7 +10,7 @@ export interface VesselInfo {
   imoNumber: string;
   /** 船型 */
   shipType: string;
-  /** 吃水（m） */
+  /** 平均吃水（m） */
   draft: string;
   /** 载重吨（t） */
   deadweight: string;
@@ -24,7 +24,68 @@ export interface VesselInfo {
   maxContinuousPower: string;
   /** 当前正常倒车响应时间（s） */
   asternResponseTime: string;
+  /** 记录编号 */
+  recordNo: string;
+  /** 航次起点—终点 */
+  voyageRoute: string;
+  /** 计划进入 ECA 或法规控制区的时间 */
+  ecaEntryPlan: string;
+  /** 计划换油开始/完成时间 */
+  plannedChangeover: string;
+  /** 换油地点或水域 */
+  changeoverLocation: string;
+  /** 记录责任人 */
+  recorder: string;
+  /** 建造年份 */
+  buildYear: string;
+  /** 总吨 */
+  grossTonnage: string;
+  /** 船长 / 船宽 / 型深 */
+  dimensions: string;
+  /** 艏吃水（m） */
+  draftBow: string;
+  /** 艉吃水（m） */
+  draftStern: string;
+  /** 主机形式 */
+  engineForm: string;
+  /** 燃油系统结构 */
+  fuelSystemStructure: string;
+  /** 转换控制方式 */
+  changeoverControl: string;
+  /** 船时相对手机时间的小时差，可正可负 */
+  shipTimeOffsetHours: string;
+  /** 与本次换油相关的缺陷、维修或限制 */
+  remarks: string;
 }
+
+export const EMPTY_VESSEL: VesselInfo = {
+  shipName: '',
+  imoNumber: '',
+  shipType: '',
+  draft: '',
+  deadweight: '',
+  engineModel: '',
+  nominalPower: '',
+  minStableRpm: '',
+  maxContinuousPower: '',
+  asternResponseTime: '',
+  recordNo: '',
+  voyageRoute: '',
+  ecaEntryPlan: '',
+  plannedChangeover: '',
+  changeoverLocation: '',
+  recorder: '',
+  buildYear: '',
+  grossTonnage: '',
+  dimensions: '',
+  draftBow: '',
+  draftStern: '',
+  engineForm: '',
+  fuelSystemStructure: '',
+  changeoverControl: '',
+  shipTimeOffsetHours: '',
+  remarks: '',
+};
 
 /** 可编辑字段的键集合 */
 export const EDITABLE_VESSEL_FIELDS = [
@@ -48,7 +109,8 @@ export type EditableVesselField = (typeof EDITABLE_VESSEL_FIELDS)[number];
 export async function loadVesselInfo(): Promise<VesselInfo | null> {
   try {
     const raw = await AsyncStorage.getItem(VESSEL_KEY);
-    return raw ? (JSON.parse(raw) as VesselInfo) : null;
+    if (!raw) return null;
+    return { ...EMPTY_VESSEL, ...(JSON.parse(raw) as Partial<VesselInfo>) };
   } catch {
     return null;
   }
