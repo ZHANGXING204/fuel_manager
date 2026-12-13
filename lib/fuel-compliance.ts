@@ -28,11 +28,23 @@ export interface SulfurCheck {
 /** 表格里的一行。合格证和 BDN 抽出的字段都是这个形状。 */
 type NamedField = Pick<CertificateField, 'name' | 'value'>;
 
-/** 从字段里找出硫含量那一行。表头可能写成「硫含量」或「含硫量」。 */
+/**
+ * 判断某个文字是否指向硫含量这一项。
+ *
+ * OCR 常把「硫含量」识别成「硫含／」「硫 含」「含硫量」等残缺写法，
+ * 所以不要求完整匹配，只要同时出现「硫」和「含」就认；
+ * 但要排除「硫化」「硫醇」这类无关词。
+ */
+export function isSulfurLabel(text: string | undefined): boolean {
+  const t = (text ?? '').replace(/\s+/g, '');
+  if (!t) return false;
+  if (t.includes('硫化') || t.includes('硫醇') || t.includes('硫酸')) return false;
+  return t.includes('硫') && t.includes('含');
+}
+
+/** 从字段里找出硫含量那一行。 */
 export function findSulfurField(fields: NamedField[]): NamedField | null {
-  return fields.find(
-    (field) => field.name.includes('硫含量') || field.name.includes('含硫量'),
-  ) ?? null;
+  return fields.find((field) => isSulfurLabel(field.name)) ?? null;
 }
 
 /**

@@ -1,4 +1,5 @@
 import { extractCertificateFields, type TextBox } from './certificate-fields';
+import { isSulfurLabel, parseSulfurValue, SULFUR_LIMIT } from './fuel-compliance';
 import type { BdnExtractedField } from './types';
 
 /**
@@ -139,11 +140,134 @@ const FIELD_ORDER = [...BDN_FIELD_ORDER];
 export function extractBdnSulfurValue(
   fields: { name: string; value: string }[],
 ): string | null {
-  const hit = fields.find(
-    (field) => field.name.includes('硫含量') || field.name.includes('含硫量'),
-  );
+  const hit = fields.find((field) => isSulfurLabel(field.name));
   const value = (hit?.value ?? '').trim();
   return value || null;
+}
+
+/** 纯数字才算检测结果，可带 < ≤ 或单位。 */
+function looksLikeMeasuredValue(text: string): boolean {
+  const t = text.trim();
+  if (!t) return false;
+  if (/[\u4e00-\u9fa5]/.test(t)) return false;
+  if (/gbt|gb\s*\/\s*t|astm|iso/i.test(t)) return false;
+  return /^[<>≤≥]?\s*\d+(?:\.\d+)?\s*(?:mg\/kg|%|ppm)?$/i.test(t);
+}
+
+/**
+ * 直接按行取硫含量的实测值。
+ *
+ * 合格证上「硫含量」那一行从左到右是：分析项目 | 质量指标 | 检测结果 | 试验方法。
+ * 例如「硫含量/(mg/kg)」|「不大于 10」|「2.1」|「SH/T 0689-2000」。
+ *
+ * 难点是「不大于」和「10」常被识别成两个独立文字块，光看数字分不出
+ * 哪个是限值、哪个是实测值。所以这里跟踪是否刚出现过限值描述：
+ * 出现过，紧随其后的那个数字是质量指标，要跳过；再往后的才是检测结果。
+ */
+export function pickSulfurFromRow(boxes: TextBox[]): string | null {
+  const usable = boxes.filter((b) => b.text.trim());
+  const anchor = usable.find((b) => isSulfurLabel(b.text));
+  if (!anchor) return null;
+  const anchorCx = anchor.left + anchor.width / 2;
+  const anchorCy = anchor.top + anchor.height / 2;
+  const anchorH = Math.max(anchor.height, 8);
+
+  const sameRow = usable.filter((b) => {
+    if (b === anchor) return false;
+    const cy = b.top + b.height / 2;
+    return Math.abs(cy - anchorCy) <= anchorH * 0.7;
+  });
+
+  // 只看锚点右侧的块，按横坐标从左到右
+  const rightSide = sameRow
+    .filter((b) => b.left + b.width / 2 > anchorCx)
+    .sort((a, b) => a.left - b.left);
+
+  const LIMIT_HINT = /不大于|不低于|不超过|不小于|小于|大于|≤|≥/;
+  const METHOD_HINT = /GBT|GB\s*\/\s*T|SH\s*\/\s*T|NB\s*\/\s*SH|ASTM|ISO|EN\s*\d/i;
+  // 纯数字（可带 < ≤ 或单位），且不含中文、标准号
+  const pureNumber = (text: string) => {
+    const t = text.trim();
+    if (!t || /[\u4e00-\u9fa5]/.test(t) || METHOD_HINT.test(t)) return null;
+    const m = t.match(/^[<>≤≥]?\s*(\d+(?:\.\d+)?)\s*(?:mg\/kg|%|ppm)?$/i);
+    return m ? t : null;
+  };
+
+  let sawLimitHint = false;
+  let limitNumberTaken = false;
+  for (const box of rightSide) {
+    const text = box.text.trim();
+    if (!text) continue;
+    // 试验方法列直接跳过，不能当成数值来源
+    if (METHOD_HINT.test(text)) continue;
+    if (LIMIT_HINT.test(text)) {
+      // 限值描述可能自带数字，例如「不大于10」
+      sawLimitHint = true;
+      const hasNumber = /\d/.test(text);
+      if (hasNumber) limitNumberTaken = true;
+      continue;
+    }
+    const num = pureNumber(text);
+    if (!num) continue;
+    if (sawLimitHint && !limitNumberTaken) {
+      // 这个数字是质量指标（限值），跳过
+      limitNumberTaken = true;
+      continue;
+    }
+    // 已经跳过限值，或者本来就没有限值描述 → 这是检测结果
+    return num;
+  }
+
+  // 兜底 1：同一框里写了「不大于10 2.1」这种，取最后一个数字
+  for (const box of rightSide) {
+    const text = box.text.trim();
+    if (METHOD_HINT.test(text)) continue;
+    if (!LIMIT_HINT.test(text)) continue;
+    const nums = text.match(/\d+(?:\.\d+)?/g);
+    if (nums && nums.length >= 2) return nums[nums.length - 1];
+  }
+  return null;
+}
+
+/**
+ * 处理 OCR 把整行合并成一个文本框的情况。
+ *
+ * 实测会出现「硫含量/(mg/kg)不大于102.1GB/T258-2016」这样的整行文本：
+ * 质量指标「不大于 10」和检测结果「2.1」被粘成了 102.1。
+ * 这里先剥掉标准号，再按限值关键字切开；若剩余部分以已知限值开头
+ * （限值固定为 10 mg/kg），就剥掉限值取后面的实测值。
+ * 仍然拆不干净就返回 null，宁可显示未扫描到，也不猜一个数去判不合格。
+ */
+export function pickSulfurFromMergedText(text: string | undefined): string | null {
+  const raw = (text ?? '').replace(/\s+/g, '');
+  if (!raw) return null;
+  // 剥掉试验方法标准号（GB/T258-2016、SH/T0689-2000 等）
+  const withoutMethod = raw
+    .replace(
+      /(?:GB\s*\/?\s*T|SH\s*\/?\s*T|NB\s*\/?\s*SH\s*\/?\s*T|ASTM|ISO|EN)\s*[\d.]+(?:[-—]\d{2,4})?(?:\(\d{4}\))?/gi,
+      '',
+    )
+    .replace(/[()（）]/g, '');
+  const limitMatch = withoutMethod.match(/不大于|不低于|不超过|不小于|≤|≥/);
+  if (!limitMatch || limitMatch.index === undefined) return null;
+  const afterLimit = withoutMethod
+    .slice(limitMatch.index + limitMatch[0].length)
+    .replace(/^[是为]*/, '');
+  const nums = afterLimit.match(/\d+(?:\.\d+)?/g);
+  if (!nums || nums.length === 0) return null;
+
+  // 多个数字说明限值和实测值被空格或符号分开，取第二个
+  if (nums.length >= 2) return nums[1];
+
+  // 只有一个数字：可能是「限值+实测值」粘连，按已知限值 10 剥离
+  const only = nums[0];
+  if (only.startsWith(String(SULFUR_LIMIT)) && only.length > String(SULFUR_LIMIT).length) {
+    const rest = only.slice(String(SULFUR_LIMIT).length);
+    return rest || null;
+  }
+  // 剥离后不像实测值（例如只剩 3 位数），判定读不到
+  if (/^\d{3,}(?:\.\d+)?$/.test(only)) return null;
+  return only;
 }
 
 /**
@@ -164,10 +288,31 @@ export function extractBdnFuelInfo(boxes: TextBox[]): BdnExtractedField[] {
     used.add(field.name);
   };
 
-  // 硫含量：只认检测结果列，读不到就留空，绝不退回标签匹配的拼接文本。
-  const sulfurFromTable = table.find((field) => sameItem(field.name, '硫含量'));
-  if (sulfurFromTable) {
-    push({ name: '硫含量', value: sulfurFromTable.value });
+  // 硫含量按优先级尝试多个来源，取第一个能解析成干净数值的：
+  // 1) 合格表「检测结果」列  2) 「标签：值」形式  3) 按行扫描  4) 整行合并文本
+  // 每次都用 parseSulfurValue 校验，像 "/层kg)|不大1310GB/T258-2016"
+  // 这种拼接文本会被判为无效，继续尝试下一个来源。
+  const sulfurFromTable = table.find((field) => isSulfurLabel(field.name));
+  const sulfurFromLabel = labels.find((field) => isSulfurLabel(field.name));
+  const candidates = [
+    sulfurFromTable?.value,
+    sulfurFromLabel?.value,
+    pickSulfurFromRow(boxes),
+    pickSulfurFromMergedText(
+      [...table.map((f) => f.value), ...labels.map((f) => f.value)].join(' '),
+    ),
+  ];
+  let sulfurValue = '';
+  for (const candidate of candidates) {
+    const text = (candidate ?? '').trim();
+    if (!text) continue;
+    if (parseSulfurValue(text) !== null) {
+      sulfurValue = text;
+      break;
+    }
+  }
+  if (sulfurValue) {
+    push({ name: '硫含量', value: sulfurValue });
   }
   used.add('硫含量');
 

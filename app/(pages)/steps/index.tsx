@@ -366,8 +366,9 @@ export default function StepsScreen() {
       showDialog({ title: '权限不足', message: '请允许应用访问相机以拍照' });
       return;
     }
+    // 合格证/BDN 表格字很小，压缩会明显降低识别率，这里用最高质量。
     const result = await ImagePicker.launchCameraAsync({
-      quality: 0.7,
+      quality: 1,
       allowsEditing: false,
     });
     if (result.canceled || !result.assets?.[0]) return;

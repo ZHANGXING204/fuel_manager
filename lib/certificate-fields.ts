@@ -20,11 +20,14 @@ export interface CertificateField {
 
 type ColumnKey = 'name' | 'spec' | 'value' | 'method';
 
-const COLUMN_LABELS: { key: ColumnKey; label: string }[] = [
-  { key: 'name', label: '分析项目' },
-  { key: 'spec', label: '质量指标' },
-  { key: 'value', label: '检测结果' },
-  { key: 'method', label: '试验方法' },
+/**
+ * 各列可能出现的表头写法。合格证版式不统一，只认一种会识别失败。
+ */
+const COLUMN_LABELS: { key: ColumnKey; labels: string[] }[] = [
+  { key: 'name', labels: ['分析项目', '检验项目', '检测项目', '项目'] },
+  { key: 'spec', labels: ['质量指标', '技术指标', '指标', '标准要求'] },
+  { key: 'value', labels: ['检测结果', '检验结果', '实测结果', '检测值', '检验值', '结果'] },
+  { key: 'method', labels: ['试验方法', '检验方法', '检测方法', '方法'] },
 ];
 
 function compact(text: string): string {
@@ -48,30 +51,45 @@ function bottom(box: TextBox): number {
 }
 
 /**
- * 表头可能被拆成多个文字块，按同一行从左向右拼回去。
+ * 找出某个列的表头。
+ *
+ * 先看单个文字块里是否直接含这个列名（最常见），
+ * 再把同一行相邻的小块拼起来比对，应对表头被拆开的版式。
+ * 只要含列名就认，不要求严格等长——真实合格证常写成「检测结果(mg/kg)」这类。
  */
-function findLabelBox(boxes: TextBox[], label: string): TextBox | null {
+function findLabelBox(boxes: TextBox[], labels: string[]): TextBox | null {
   const sorted = [...boxes].sort((a, b) => a.top - b.top || a.left - b.left);
-  for (let i = 0; i < sorted.length; i += 1) {
-    const anchor = sorted[i];
-    let text = '';
-    let left = anchor.left;
-    let top = anchor.top;
-    let farRight = right(anchor);
-    let farBottom = bottom(anchor);
-    for (let j = i; j < sorted.length && j < i + 8; j += 1) {
-      const part = sorted[j];
-      if (Math.abs(centerY(part) - centerY(anchor)) > Math.max(anchor.height, part.height) * 0.7) {
-        break;
+  // 1) 单个块直接包含列名
+  for (const label of labels) {
+    for (const box of sorted) {
+      if (compact(box.text).includes(label)) {
+        return { text: label, left: box.left, top: box.top, width: box.width, height: box.height };
       }
-      if (j > i && part.left > farRight + Math.max(anchor.height, 12)) break;
-      text += compact(part.text);
-      farRight = Math.max(farRight, right(part));
-      farBottom = Math.max(farBottom, bottom(part));
-      if (text.includes(label) && text.length <= label.length + 2) {
-        return { text: label, left, top, width: farRight - left, height: farBottom - top };
+    }
+  }
+  // 2) 同一行相邻块拼起来包含列名
+  for (const label of labels) {
+    for (let i = 0; i < sorted.length; i += 1) {
+      const anchor = sorted[i];
+      let text = '';
+      let left = anchor.left;
+      let top = anchor.top;
+      let farRight = right(anchor);
+      let farBottom = bottom(anchor);
+      for (let j = i; j < sorted.length && j < i + 8; j += 1) {
+        const part = sorted[j];
+        if (Math.abs(centerY(part) - centerY(anchor)) > Math.max(anchor.height, part.height) * 0.7) {
+          break;
+        }
+        if (j > i && part.left > farRight + Math.max(anchor.height, 12)) break;
+        text += compact(part.text);
+        farRight = Math.max(farRight, right(part));
+        farBottom = Math.max(farBottom, bottom(part));
+        if (text.includes(label)) {
+          return { text: label, left, top, width: farRight - left, height: farBottom - top };
+        }
+        if (text.length > label.length + 4) break;
       }
-      if (text.length > label.length + 2 && !label.startsWith(text)) break;
     }
   }
   return null;
@@ -156,7 +174,7 @@ export function extractCertificateFields(boxes: TextBox[]): CertificateField[] {
   const usable = boxes.filter((box) => compact(box.text).length > 0 && box.width > 0 && box.height > 0);
   const headers: Partial<Record<ColumnKey, TextBox>> = {};
   for (const column of COLUMN_LABELS) {
-    const found = findLabelBox(usable, column.label);
+    const found = findLabelBox(usable, column.labels);
     if (found) headers[column.key] = found;
   }
   const intervals = columnIntervals(headers);
@@ -180,7 +198,11 @@ export function extractCertificateFields(boxes: TextBox[]): CertificateField[] {
     const value = joinText(grouped.value);
     if (name.includes('以下空白')) break;
     if (!name || !value || isDash(value)) continue;
-    if (COLUMN_LABELS.some((column) => column.label === name)) continue;
+    // 表头行本身不当作数据
+    const isHeaderRow = COLUMN_LABELS.some((column) =>
+      column.labels.some((label) => name.includes(label) || label.includes(name)),
+    );
+    if (isHeaderRow) continue;
     fields.push({ name, value });
   }
 
