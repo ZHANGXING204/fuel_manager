@@ -4,8 +4,6 @@
   --muted: #333333;
   --line: #d5dee8;
   --brass: #1a4f86;
-  --brass-2: #555555;
-  --sage: #1a4f86;
   --coral: #b42318;
   --paper: #ffffff;
   --paper-ink: #1a1a1a;
@@ -89,6 +87,11 @@ a { color: inherit; }
 .stats div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .stats span { color: var(--muted); font-size: 16px; }
 .stats b { font-weight: 400; font-size: 20px; line-height: 1.35; }
+/*
+ * 步骤区是遮罩的定位容器：未开始流程时只盖住进度格子，
+ * 上面的船舶资料、当前节点统计仍然可点。
+ */
+.step-area { position: relative; }
 .step-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -162,12 +165,10 @@ a { color: inherit; }
   text-underline-offset: 3px;
 }
 .stats .text-btn { grid-column: 1 / -1; justify-self: start; }
-.notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .panel .btn { margin-top: 12px; }
 button.list-row:hover { background: #f3f7fb; }
 div.list-row { cursor: default; }
 button:disabled, .pill-step.locked { cursor: default; }
-.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
 .panel {
   display: flex;
   flex-direction: column;
@@ -181,52 +182,74 @@ button:disabled, .pill-step.locked { cursor: default; }
   color: inherit;
 }
 .panel > b { display: block; font-weight: 400; font-size: 22px; margin-bottom: 8px; }
-.tag-web {
-  display: inline-block;
-  margin-left: 10px;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: #fff4d6;
-  border: 1px solid #c48a12;
-  color: #8a6207;
-  font-size: 14px;
-  vertical-align: middle;
-}
-.panel > span, .history-line { color: var(--muted); }
-.history-line {
+/*
+ * 历史记录面板分三层：标题 / 功能说明 / 归档列表。
+ * 说明文字要和列表内容拉开差距，否则看不出哪句是介绍、哪条是记录。
+ */
+.home-history {
+  margin-top: 16px;
   width: 100%;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  border: 0;
-  background: transparent;
-  padding: 8px 0;
-  text-align: left;
 }
+.history-intro {
+  width: 100%;
+  margin: 0 0 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px dashed var(--line);
+  color: #5c6976;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.history-list { width: 100%; }
+.history-list-label {
+  margin-bottom: 10px;
+  color: var(--brass);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+.history-empty {
+  margin: 0;
+  padding: 20px 16px;
+  color: var(--muted);
+  font-size: 17px;
+  text-align: center;
+  background: #f8fafc;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+}
+.history-item {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 8px;
+  padding: 12px 14px;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: inherit;
+}
+.history-item:hover { background: #f3f7fb; border-color: #b7c9dc; }
+.history-date { color: #121212; font-size: 18px; }
+.history-meta { color: var(--muted); font-size: 16px; white-space: nowrap; }
 .section-label { margin: 0 0 10px; font-size: 18px; color: var(--brass); }
-.home-grid, .settings-grid, .split {
+.settings-grid, .split {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
   gap: 18px;
   align-items: start;
 }
 .settings-grid { grid-template-columns: 1fr 1fr; }
-.block { margin-top: 18px; }
-.vessel-card, .list-row {
+/* 拍照扫描入口删除后设置页只剩 3 个分组，最后一个跨两列，避免右下留空。 */
+.settings-wide { grid-column: 1 / -1; }
+.list-row {
   width: 100%;
   text-align: left;
   background: #ffffff;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   color: inherit;
-}
-.vessel-card { display: block; padding: 22px; background: #ffffff; }
-.vessel-card b { display: block; font-size: 28px; font-weight: 400; margin-bottom: 14px; }
-.facts { display: grid; gap: 8px; margin: 0; }
-.facts div { display: grid; grid-template-columns: 5.5em 1fr; column-gap: 12px; align-items: baseline; }
-.facts dt, .facts dd { margin: 0; }
-.facts dt { color: var(--muted); }
-.list-row {
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -237,38 +260,26 @@ button:disabled, .pill-step.locked { cursor: default; }
 .row-main { display: block; }
 .row-main small { display: block; margin-top: 4px; color: var(--muted); }
 .muted { color: var(--muted); }
-.progress { position: relative; border: 1px solid var(--line); border-radius: var(--radius); background: #ffffff; overflow: hidden; }
-.progress-body {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  text-align: left;
-  padding: 18px 18px 6px;
-}
-.progress-line { display: grid; grid-template-columns: 7em 1fr; align-items: baseline; gap: 16px; padding: 8px 0; }
-.progress-line b { font-weight: 400; text-align: right; }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 18px 18px; }
-.pill-step {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: #ffffff;
-  color: var(--muted);
-  padding: 8px 14px;
-}
-.mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(255, 255, 255, 0.92);
+/* 未开始流程时给一行提示 + 开始按钮，不再用遮罩盖住进度格子。 */
+.start-row {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 14px 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
 }
+.start-row > span { color: var(--muted); font-size: 18px; }
 .notice {
+  display: flex;
   width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   text-align: left;
-  border: 0;
   color: #121212;
   background: #fff4d6;
   border: 1px solid #c48a12;
@@ -285,27 +296,52 @@ button:disabled, .pill-step.locked { cursor: default; }
   color: #121212;
 }
 .tabs button.active { color: #121212; border-bottom-color: #1a4f86; }
+/*
+ * 弹窗遮罩：只做很淡的压暗，让下面的页面仍看得出来。
+ * 原来的 0.35 黑色太重，容易被误认成"页面卡住了"。
+ * 遮罩本身可点击关闭（见 bind() 里 [data-backdrop] 的处理）。
+ */
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgba(18, 24, 32, 0.12);
   display: grid;
   place-items: center;
   z-index: 5;
 }
 .dialog { width: min(440px, calc(100% - 32px)); background: #ffffff; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
 .dialog h2 { margin: 0 0 8px; font-size: 24px; font-weight: 400; }
+/* 「了解本应用」的条目用 \n 分隔，需要保留换行。 */
+.dialog p { white-space: pre-line; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+/*
+ * 轻量提示条：贴在页面底部中间，不遮挡内容也不拦截点击。
+ * 只做保存类反馈，需要用户确认的事仍用弹窗。
+ */
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 32px;
+  z-index: 20;
+  max-width: min(560px, calc(100% - 48px));
+  padding: 12px 20px;
+  border-radius: var(--radius-sm);
+  background: rgba(18, 24, 32, 0.92);
+  color: #ffffff;
+  font-size: 17px;
+  line-height: 1.5;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 12px);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.app-toast.show { opacity: 1; transform: translate(-50%, 0); }
 .danger { color: var(--coral); }
 .chips { display: flex; gap: 8px; overflow-x: auto; margin: 8px 0 16px; }
 .chips button { border: 1px solid var(--line); border-radius: var(--radius-sm); background: #ffffff; padding: 8px 12px; }
 .chips button.on { border-color: var(--brass); color: var(--brass); }
 
-.stage { padding: 36px 48px 64px; max-width: 1180px; }
-.kicker {
-  color: var(--brass);
-  font-size: 18px;
-}
 h1 {
   font-family: var(--kai);
   font-weight: 400;
@@ -317,8 +353,6 @@ h1 {
 
 .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
 .grid { display: grid; gap: 16px; }
-.grid.two { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); }
-.grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid.fields { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; }
 .grid.fields label { min-width: 0; line-height: 1.45; }
 .split .grid.fields { grid-template-columns: 1fr; }
@@ -340,7 +374,7 @@ h1 {
 .card .list-row + .list-row { border-top: 1px solid var(--line); }
 .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 8px; }
 .summary .list-row { display: block; min-height: 92px; }
-.frame > .section-label, .frame > .block + .section-label { margin-top: 22px; }
+.frame > .section-label { margin-top: 22px; }
 .card p { color: var(--muted); margin: 0 0 16px; line-height: 1.5; }
 
 .stat {
@@ -349,20 +383,6 @@ h1 {
   font-style: normal;
 }
 .stat em { font-style: normal; color: var(--muted); font-size: 20px; margin-left: 6px; }
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  border-radius: var(--radius-sm);
-  padding: 6px 12px;
-  border: 1px solid var(--line);
-  font-size: 18px;
-}
-.pill.low { color: var(--sage); border-color: rgba(26, 79, 134, 0.35); }
-.pill.medium { color: var(--brass-2); }
-.pill.high { color: var(--coral); border-color: rgba(227, 123, 104, 0.5); }
-.pill.idle { color: var(--muted); }
 
 .btn {
   border: 0;
@@ -398,44 +418,6 @@ input:not([type="file"]):not([hidden]):focus, select:focus {
   box-shadow: 0 0 0 3px rgba(26, 79, 134, 0.18);
 }
 input:disabled, select:disabled { background: #eef3f7; border-color: #c5d0da; color: #5c6976; }
-input[type="number"] {
-  appearance: textfield;
-  -moz-appearance: textfield;
-}
-input[type="number"]::-webkit-outer-spin-button,
-input[type="number"]::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-
-.steps { display: flex; flex-direction: column; gap: 10px; }
-.step {
-  display: grid;
-  grid-template-columns: 28px 1fr auto;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 0;
-  border-top: 1px solid var(--line);
-  background: transparent;
-  border-left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  text-align: left;
-  width: 100%;
-}
-.step b { font-weight: 400; }
-.step span { color: var(--muted); font-size: 18px; }
-.dot {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  border: 1px solid var(--line);
-  color: var(--brass-2);
-  font-size: 16px;
-}
-.dot.done { background: var(--brass); color: #ffffff; border-color: transparent; }
 
 .choice { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .choice button {
@@ -489,56 +471,6 @@ input[type="number"]::-webkit-inner-spin-button {
   color: var(--muted);
   text-align: center;
 }
-
-.history { display: flex; flex-direction: column; gap: 10px; }
-.history button {
-  text-align: left;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  padding: 14px 16px;
-}
-/* ---------- 平台差异提示 ---------- */
-.notice-platform {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin: 12px 0 18px;
-  padding: 16px 18px;
-  border: 1px solid #c48a12;
-  border-left: 6px solid #c48a12;
-  border-radius: var(--radius);
-  background: #fff8e8;
-  color: #5a4300;
-}
-.notice-platform b { font-size: 21px; font-weight: 400; }
-.notice-platform span { font-size: 18px; line-height: 1.55; }
-
-.cap-table {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-  background: #ffffff;
-}
-.cap-row {
-  display: grid;
-  grid-template-columns: 1.1fr 1.4fr 1.4fr;
-  gap: 12px;
-  padding: 12px 16px;
-  border-top: 1px solid var(--line);
-  font-size: 17px;
-  align-items: center;
-}
-.cap-row:first-child { border-top: 0; }
-.cap-head {
-  background: #eef3f7;
-  color: #1c2430;
-  font-size: 16px;
-}
-.cap-head span:first-child { color: var(--muted); }
-.cap-yes { color: #16794f; }
-.cap-no { color: #b42318; }
-.cap-warn { color: #8a6207; }
 
 .note { color: var(--muted); font-size: 18px; line-height: 1.6; }
 
@@ -638,7 +570,38 @@ input[type="number"]::-webkit-inner-spin-button {
   border-bottom: 1px solid var(--line);
 }
 .equipment-name { font-size: 22px; margin-bottom: 10px; }
+/* 合并「燃油系统类别」后的设备问题行：先问本船有没有，再决定是否展开填写区。 */
+.equipment-question {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+}
+.equipment-question .question-label { font-size: 18px; color: #121212; }
+.equipment-question .choice { margin-top: 0; }
+.equipment-skip { margin: 0; color: var(--muted); font-size: 17px; }
+/* 没有对应设备的三个自动化问题，统一列在设备清单末尾。 */
+.extra-questions { margin-top: 20px; }
+.extra-questions-title {
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 16px;
+  letter-spacing: 0.06em;
+}
 .equipment-row .grid.fields { grid-template-columns: 1fr 1fr; gap: 12px; }
+/* 状态按钮统一放在每台设备的右下方，与字段区拉开一排。 */
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.row-actions .choice { margin-top: 0; }
 .label-line { font-size: 19px; margin-bottom: 6px; }
 textarea {
   width: 100%;
@@ -764,9 +727,6 @@ textarea {
 .sulfur-card.warn { background: #fff4d6; border-color: #c48a12; }
 .sulfur-card.warn .sulfur-verdict { color: #8a6207; }
 
-@media (max-width: 960px) {
-  .dev-row { grid-template-columns: 1fr; }
-}
 .risk-box-label { color: var(--muted); font-size: 16px; margin-top: 10px; }
 .risk-box-label:first-child { margin-top: 0; }
 .risk-box-rank { font-size: 24px; margin-top: 4px; }
@@ -777,9 +737,10 @@ textarea {
 @media (max-width: 960px) {
   .sitebar, .frame { padding-left: 16px; padding-right: 16px; }
   h1, .page-title, .topbar h1 { font-size: 28px; }
-  .home-grid, .settings-grid, .split, .summary, .board-top, .pair, .grid.two, .grid.three, .grid.fields { grid-template-columns: 1fr; }
+  .settings-grid, .split, .summary, .board-top, .grid.fields { grid-template-columns: 1fr; }
   .step-grid, .stats { grid-template-columns: 1fr 1fr; }
   .equipment-row .grid.fields { grid-template-columns: 1fr; }
+  .dev-row { grid-template-columns: 1fr; }
   .node-row { grid-template-columns: 34px minmax(0, 1fr) 96px; }
   .node-row .node-unit { display: none; }
   .node-row.has-add { grid-template-columns: 34px minmax(0, 1fr) 96px 48px; }
