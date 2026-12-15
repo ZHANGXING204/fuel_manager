@@ -32,11 +32,20 @@ function renderBlock(block: SheetBlock): string {
     : '';
   const note = block.note ? `<p class="note">${escapeHtml(block.note)}</p>` : '';
   const tables = (block.tables ?? []).map(renderTable).join('');
+  const footer = block.footer?.length
+    ? `<table class="fields">${block.footer
+        .map(
+          (field) =>
+            `<tr><th>${escapeHtml(field.label)}</th><td>${escapeHtml(field.value)}</td></tr>`,
+        )
+        .join('')}</table>`
+    : '';
   return `<section>
     <h2>${escapeHtml(block.title)}</h2>
     ${note}
     ${fields}
     ${tables}
+    ${footer}
   </section>`;
 }
 

@@ -22,8 +22,7 @@ function deriveRisk(session: Session | null, vesselFilled: boolean): RiskLevel {
   const prerequisitesComplete =
     vesselFilled &&
     !!session.formulaParams &&
-    !!session.keyNodes &&
-    !!session.fuelSystem;
+    !!session.keyNodes;
   if (!prerequisitesComplete) return 'incomplete';
   const { rank } = evaluateSessionRisk(session);
   if (rank == null) return 'pending';
@@ -86,10 +85,7 @@ export default function HomeScreen() {
         contentContainerClassName="pb-8"
         showsVerticalScrollIndicator={false}
       >
-        <HomeHero
-          risk={deriveRisk(savedSession, vesselFilled)}
-          hasInspection={Object.keys(savedSession?.inspections ?? {}).length > 0}
-        />
+        <HomeHero risk={deriveRisk(savedSession, vesselFilled)} />
         {ready ? (
           <HomeProgressMonitor key={savedSession?.createdAt ?? 'no-session'} />
         ) : null}

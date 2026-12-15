@@ -176,4 +176,9 @@ export interface StageRecord {
   dataSource?: DataSource;
   /** 换油、阀门、滤器、报警、故障和处置 */
   events?: string;
+  /**
+   * 下一节点对上一节点风险的处理确认：
+   * true = 已解除/已处理；false = 未解除/未处理；undefined = 未确认。
+   */
+  prevRiskResolved?: boolean;
 }

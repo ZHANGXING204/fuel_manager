@@ -1,7 +1,7 @@
 import { isInspectionComplete } from '@/lib/equipment-check';
 import type { Session } from '@/lib/types';
 
-export type SetupStage = 'formula' | 'keyNodes' | 'fuelSystem';
+export type SetupStage = 'formula' | 'keyNodes';
 
 export function isSetupStageComplete(
   session: Session | null,
@@ -16,7 +16,7 @@ export function isSetupStageComplete(
       config.names.length === config.count &&
       config.times.length === config.count;
   }
-  return !!session.fuelSystem;
+  return false;
 }
 
 export function canAccessSetupStage(
@@ -24,13 +24,11 @@ export function canAccessSetupStage(
   stage: SetupStage,
 ): boolean {
   if (stage === 'formula') return true;
-  if (stage === 'keyNodes') return isSetupStageComplete(session, 'formula');
-  return isSetupStageComplete(session, 'keyNodes');
+  return isSetupStageComplete(session, 'formula');
 }
 
 export function getSetupStageBlockMessage(stage: SetupStage): string {
   if (stage === 'keyNodes') return '请先完成换油时间设置。';
-  if (stage === 'fuelSystem') return '请先完成关键节点设置。';
   return '请先完善船舶信息。';
 }
 
@@ -68,7 +66,7 @@ export function shouldAutoArchiveSession(session: Session, now = Date.now()): bo
 }
 
 export function canAccessNode(session: Session | null, nodeIndex: number): boolean {
-  if (!session || !isSetupStageComplete(session, 'fuelSystem')) return false;
+  if (!session || !isSetupStageComplete(session, 'keyNodes')) return false;
   const names = session.keyNodes?.names ?? [];
   if (nodeIndex < 0 || nodeIndex >= names.length) return false;
   return names.slice(0, nodeIndex).every((_, index) => isNodeComplete(session, index));

@@ -2,6 +2,11 @@ import { useDialog } from '@/components/DialogProvider';
 import PageHeader from '@/components/PageHeader';
 import PressableScale from '@/components/PressableScale';
 import { calculateT, formatTime } from '@/lib/data';
+import {
+  deriveFuelSystemSelection,
+  loadEquipmentCatalog,
+  loadExtraFuelAnswers,
+} from '@/lib/equipment-catalog';
 import { getHistoryById } from '@/lib/history';
 import { loadSession, saveSession } from '@/lib/storage';
 import { Colors, Fonts } from '@/lib/theme';
@@ -160,15 +165,22 @@ export default function TimeCalcScreen() {
   const beginSession = async (validT: number) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
     const now = new Date().toISOString();
-    const existing = await loadSession();
+    const [existing, equipment, extra] = await Promise.all([
+      loadSession(),
+      loadEquipmentCatalog(),
+      loadExtraFuelAnswers(),
+    ]);
+    const fuelSystem = deriveFuelSystemSelection(equipment, extra);
     const session: Session = existing
       ? {
           ...existing,
           formulaParams: { ...nums, T: validT },
+          fuelSystem,
           completed: false,
         }
       : {
           formulaParams: { ...nums, T: validT },
+          fuelSystem,
           createdAt: now,
           updatedAt: now,
           completed: false,
@@ -294,7 +306,7 @@ export default function TimeCalcScreen() {
               <View className="mb-8">
                 <View className="border border-[rgba(63,181,126,0.4)] bg-[rgba(63,181,126,0.08)] rounded-md p-4">
                   <View className="flex-row items-center justify-between mb-2">
-                    <Text className="text-success text-sm">理论换油时间</Text>
+                    <Text className="text-success text-sm">建议换油时间</Text>
                     <Ionicons
                       name="checkmark-circle"
                       size={18}

@@ -1,6 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { FuelSystemSelection } from './types';
 
 const CATALOG_KEY = '@fuel_changeover_equipment_catalog';
+const EXTRA_FUEL_KEY = '@fuel_changeover_fuel_system_extra';
 
 export interface EquipmentRecord {
   id: string;
@@ -10,32 +12,59 @@ export interface EquipmentRecord {
   /** 关键参数设定值 */
   setpoint: string;
   unit: string;
-  /** 空字符串表示本船没有或未填 */
+  /** 设定值字段名称，例如「出口温度」「压差」 */
+  setpointLabel: string;
+  /** 是否按必填项显示星号 */
+  setpointRequired: boolean;
+  /** 本船是否有该设备。没有的设备不展开填写，也不参与评估。 */
+  installed: boolean;
+  /** 与该设备关联的自动化能力问题；没有则为空 */
+  question: string;
+  /** 自动化能力清单键；没有则为空 */
+  checklistKey: string;
+  /** 空字符串表示本船未填 */
   status: '' | '正常' | '异常';
   lastService: string;
   remark: string;
 }
 
 export const EQUIPMENT_TEMPLATE: EquipmentRecord[] = [
-  { id: 'settling', name: 'FO沉淀柜', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'purifier', name: 'FO分油机', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'service-tank', name: 'FO日用柜', spec: '', setpoint: '', unit: '℃', status: '', lastService: '', remark: '出口温度 FOTK_T' },
-  { id: 'strainer', name: '粗滤器', spec: '', setpoint: '', unit: 'MPa', status: '', lastService: '', remark: '压差/出口压力' },
-  { id: 'supply-pump', name: '燃油供给泵', spec: '', setpoint: '', unit: 'MPa', status: '', lastService: '', remark: '出口压力 SP1/SP2' },
-  { id: 'circ-pump', name: '燃油循环泵', spec: '', setpoint: '', unit: 'MPa', status: '', lastService: '', remark: '出口压力 CP1/CP2' },
-  { id: 'heater', name: '燃油加热器', spec: '', setpoint: '', unit: '℃', status: '', lastService: '', remark: '出口温度 Ht1' },
-  { id: 'cooler', name: '燃油冷却器', spec: '', setpoint: '', unit: '℃', status: '', lastService: '', remark: '出口温度 Cl1' },
-  { id: 'fine-filter', name: '细滤器', spec: '', setpoint: '', unit: 'MPa', status: '', lastService: '', remark: '压差/出口压力 Fil1/Fil2' },
-  { id: 'viscosity', name: '黏度控制器', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'piping', name: '供回油管路', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', status: '', lastService: '', remark: '温度 SW_T1' },
-  { id: 'sensor', name: '温度/压力/黏度传感器', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'engine-speed', name: '主机转速参考', spec: '', setpoint: '', unit: 'r/min', status: '', lastService: '', remark: '正常营运转速，用于判定转速偏离 ±5%' },
-  { id: 'engine-pump', name: '主机燃油泵', spec: '', setpoint: '', unit: 'MPa', status: '', lastService: '', remark: '进口压力 ME_P / 进口温度 ME_T' },
-  { id: 'injector', name: '喷油器', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'hp-pipe', name: '高压油管', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
-  { id: 'alarm', name: '主机报警与监控', spec: '', setpoint: '', unit: '', status: '', lastService: '', remark: '状态' },
+  { id: 'settling', name: 'FO沉淀柜', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'purifier', name: 'FO分油机', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'service-tank', name: 'FO日用柜', spec: '', setpoint: '', unit: '℃', setpointLabel: '出口温度', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'strainer', name: '粗滤器', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '压差', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'supply-pump', name: '燃油供给泵', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '出口压力', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'circ-pump', name: '燃油循环泵', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '出口压力', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'heater', name: '燃油加热器', spec: '', setpoint: '', unit: '℃', setpointLabel: '出口温度', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'cooler', name: '燃油冷却器', spec: '', setpoint: '', unit: '℃', setpointLabel: '出口温度', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'fine-filter', name: '细滤器', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '压差', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'viscosity', name: '黏度控制器', spec: '', setpoint: '', unit: 'cSt', setpointLabel: '黏度', setpointRequired: false, installed: true, question: '是否有燃油黏度控制', checklistKey: 'viscosityControl', status: '', lastService: '', remark: '' },
+  { id: 'piping', name: '供回油管路', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', setpointLabel: '切换温度', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'sensor', name: '温度/压力/黏度传感器', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '是否有燃油压力监测', checklistKey: 'pressureMonitor', status: '', lastService: '', remark: '' },
+  { id: 'engine-speed', name: '主机转速参考', spec: '', setpoint: '', unit: 'rpm', setpointLabel: '额定转速', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'engine-pump', name: '主机高压油泵', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '出口压力', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'injector', name: '喷油器', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'hp-pipe', name: '主机功率', spec: '', setpoint: '', unit: 'kW', setpointLabel: '额定功率', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'alarm', name: '主机报警与监控', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '是否有远程报警', checklistKey: 'remoteAlarm', status: '', lastService: '', remark: '' },
 ];
+
+/** 没有对应设备的三项自动化能力问题，统一显示在设备配置页末尾。 */
+export const EXTRA_FUEL_QUESTIONS: { key: string; label: string }[] = [
+  { key: 'autoChangeover', label: '是否有自动燃油转换控制系统' },
+  { key: 'autoTempControl', label: '是否有自动温控' },
+  { key: 'autoSwitchBack', label: '是否可以自动切换回原燃油' },
+];
+
+/** 全部 6 项燃油系统自动化能力问题（顺序与 Web 端一致）。 */
+export const FUEL_QUESTIONS: { key: string; label: string }[] = [
+  ...EQUIPMENT_TEMPLATE
+    .filter((item) => item.question && item.checklistKey)
+    .map((item) => ({ key: item.checklistKey, label: item.question })),
+  ...EXTRA_FUEL_QUESTIONS,
+];
+
+export type ExtraFuelAnswers = Record<string, boolean | undefined>;
 
 export function blankEquipmentCatalog(): EquipmentRecord[] {
   return EQUIPMENT_TEMPLATE.map((item) => ({ ...item }));
@@ -48,7 +77,20 @@ export async function loadEquipmentCatalog(): Promise<EquipmentRecord[]> {
     const parsed = JSON.parse(raw) as EquipmentRecord[];
     if (!Array.isArray(parsed)) return blankEquipmentCatalog();
     const saved = new Map(parsed.map((item) => [item.id, item]));
-    return EQUIPMENT_TEMPLATE.map((item) => ({ ...item, ...saved.get(item.id) }));
+    // 设备名称、单位、字段名由模板维护；旧存档只覆盖用户填写值。
+    return EQUIPMENT_TEMPLATE.map((item) => {
+      const old = saved.get(item.id);
+      if (!old) return { ...item };
+      return {
+        ...item,
+        spec: typeof old.spec === 'string' ? old.spec : '',
+        setpoint: typeof old.setpoint === 'string' ? old.setpoint : '',
+        installed: old.installed !== false,
+        status: old.status === '正常' || old.status === '异常' ? old.status : '',
+        lastService: typeof old.lastService === 'string' ? old.lastService : '',
+        remark: typeof old.remark === 'string' ? old.remark : '',
+      };
+    });
   } catch {
     return blankEquipmentCatalog();
   }
@@ -62,9 +104,49 @@ export async function clearEquipmentCatalog(): Promise<void> {
   await AsyncStorage.removeItem(CATALOG_KEY);
 }
 
-/** 已填写的设备全部正常则为正常；出现异常则为严重。没填的设备不参与。 */
-export function preparationSafety(list: EquipmentRecord[]): '正常' | '严重' | '未评估' {
-  const filled = list.filter((item) => item.status !== '');
+export async function loadExtraFuelAnswers(): Promise<ExtraFuelAnswers> {
+  try {
+    const raw = await AsyncStorage.getItem(EXTRA_FUEL_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const result: ExtraFuelAnswers = {};
+    for (const question of EXTRA_FUEL_QUESTIONS) {
+      const value = parsed[question.key];
+      if (typeof value === 'boolean') result[question.key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export async function saveExtraFuelAnswers(answers: ExtraFuelAnswers): Promise<void> {
+  await AsyncStorage.setItem(EXTRA_FUEL_KEY, JSON.stringify(answers));
+}
+
+export async function clearExtraFuelAnswers(): Promise<void> {
+  await AsyncStorage.removeItem(EXTRA_FUEL_KEY);
+}
+
+/** 由设备安装状态和额外三项自动化问题推导 6 项燃油系统能力清单。 */
+export function deriveFuelSystemSelection(
+  list: EquipmentRecord[],
+  extra: ExtraFuelAnswers,
+): FuelSystemSelection {
+  const checklist: Record<string, boolean> = {};
+  for (const question of FUEL_QUESTIONS) {
+    const device = list.find((item) => item.checklistKey === question.key);
+    if (device) checklist[question.key] = device.installed !== false;
+    else checklist[question.key] = extra[question.key] === true;
+  }
+  const yesCount = FUEL_QUESTIONS.filter((question) => checklist[question.key]).length;
+  return { checklist, d1: 1 + yesCount * 0.05 };
+}
+
+/** 已填写的设备全部正常则为正常；出现异常则为高风险。没填的设备不参与。 */
+export function preparationSafety(list: EquipmentRecord[]): '正常' | '高风险' | '未评估' {
+  const filled = list.filter((item) => item.installed !== false && item.status !== '');
   if (filled.length === 0) return '未评估';
-  return filled.every((item) => item.status === '正常') ? '正常' : '严重';
+  return filled.every((item) => item.status === '正常') ? '正常' : '高风险';
 }

@@ -34,6 +34,7 @@ const config: ExpoConfig = {
     'expo-status-bar',
     'expo-web-browser',
     'react-native-image-marker',
+    '@react-native-community/datetimepicker',
     [
       'expo-splash-screen',
       {

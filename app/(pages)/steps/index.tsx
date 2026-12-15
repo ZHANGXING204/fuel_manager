@@ -10,11 +10,13 @@ import {
 import { formatDateTimeShort, formatTime } from '@/lib/data';
 import {
   applyDerivedFlags,
-  assessNodeRisk,
+  assessNodeRiskDisplay,
   computeDeviation,
   DEVIATION_SPECS,
   EQUIPMENT_CHECK_ITEMS,
+  getPreviousNodeRisk,
   isInspectionComplete,
+  isPreviousRiskAnswerMissing,
   RISK_RANK_LABEL,
   type DeviationResult,
   type EquipmentCheckItem,
@@ -101,16 +103,11 @@ export default function StepsScreen() {
           else router.replace('/');
           return;
         }
-        if (!readOnly && !isSetupStageComplete(s, 'fuelSystem')) {
-          const route = !isSetupStageComplete(s, 'keyNodes')
-            ? '/key-nodes'
-            : '/fuel-system';
-          router.replace(route);
+        if (!readOnly && !isSetupStageComplete(s, 'keyNodes')) {
+          router.replace('/key-nodes');
           showDialog({
             title: '请先完成前一步',
-            message: route === '/key-nodes'
-              ? '请先完成关键节点设置。'
-              : '请先完成燃油系统类型设置。',
+            message: '请先完成关键节点设置。',
           });
           return;
         }
@@ -154,9 +151,11 @@ export default function StepsScreen() {
   }, [session?.bdnPhotoUri]);
 
   // 参考值来自设备配置的设定值（FOTK_T / SW_T1 等），没配置时留空由船员填。
-  useEffect(() => {
-    loadEquipmentCatalog().then(setEquipment);
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      loadEquipmentCatalog().then(setEquipment);
+    }, []),
+  );
 
   // 距计划节点时间的倒计时需要当前时间，放到 state 里按分钟刷新。
   useFocusEffect(
@@ -348,6 +347,16 @@ export default function StepsScreen() {
       },
     });
   };
+  const previousRisk = getPreviousNodeRisk(session, currentNodeName);
+  const previousRiskAnswer = typeof stage?.prevRiskResolved === 'boolean'
+    ? stage.prevRiskResolved
+    : undefined;
+  const previousAnswerMissing = isPreviousRiskAnswerMissing(session, currentNodeName);
+  const setPreviousRiskResolved = (value: boolean) => {
+    if (readOnly || submitted) return;
+    Haptics.selectionAsync();
+    setStage({ prevRiskResolved: value });
+  };
   const plannedAt = dateAfterHours(session.createdAt, session.keyNodes?.times[currentIdx] ?? 0);
   // now 为 0 表示时间还没同步，此时不显示倒计时，避免出现负数或离谱的时长。
   const remainHours = now > 0 ? (plannedAt.getTime() - now) / 3600000 : null;
@@ -530,16 +539,23 @@ export default function StepsScreen() {
 
   const handleSubmit = () => {
     if (submitted) return;
+    if (isPreviousRiskAnswerMissing(sessionRef.current ?? session, currentNodeName)) {
+      showDialog({
+        title: '上一节点风险未确认',
+        message: '请先在页面上方选择上一节点风险是否已解除/处理。',
+      });
+      return;
+    }
     if (unresolvedDeviations.length > 0) {
       showDialog({
         title: '正常值未配置',
         message: `以下项缺少正常值，无法判定是否偏离：${unresolvedDeviations
           .map((key) => DEVIATION_SPECS[key]?.measuredLabel ?? key)
-          .join('、')}。请先到「设置 → 设备配置」填写对应设定值。`,
+          .join('、')}。请先到「设置 → 机舱燃油+动力系统配置」填写对应设定值。`,
         buttons: [
           { text: '取消', style: 'cancel' },
           {
-            text: '去设备配置',
+            text: '去机舱燃油+动力系统配置',
             onPress: () => router.push('/equipment-config' as never),
           },
         ],
@@ -579,7 +595,9 @@ export default function StepsScreen() {
     );
 
   const currentComplete = isInspectionComplete(inspection, bdnFilled, currentIdx === 0)
-    && unresolvedDeviations.length === 0;
+    && unresolvedDeviations.length === 0
+    // 旧记录里已提交的节点没有该确认字段，仍按原自动逻辑展示；未提交节点必须确认。
+    && (submitted || !previousAnswerMissing);
 
   // 按设备分组渲染。三通阀只在第一个节点判断。
   const grouped = EQUIPMENT_ORDER
@@ -625,6 +643,53 @@ export default function StepsScreen() {
         </View>
         <View className="border-t border-border-strong mb-4" />
 
+        {previousRisk ? (
+          <View className="mb-4 rounded-md border border-warning bg-amber-muted px-4 py-4">
+            <Text className="text-warning font-display text-md">上一节点风险处理</Text>
+            <Text className="text-text text-sm mt-2 leading-5">
+              上一节点「{previousRisk.nodeName}」：{RISK_RANK_LABEL[previousRisk.assessment.rank]}
+              （安全评价：{previousRisk.assessment.safetyLevel}）
+            </Text>
+            <Text className="text-text-secondary text-sm mt-1 leading-5">
+              {previousRisk.assessment.factors.length > 0
+                ? `风险因素：${previousRisk.assessment.factors
+                    .map((factor) => factor.title)
+                    .join('；')}`
+                : '上一节点因前置风险未解决被判为高风险。'}
+            </Text>
+            <Text className="text-text text-sm mt-3">上一节点风险是否已解除/处理？</Text>
+            <View className="flex-row gap-2 mt-2">
+              {([
+                { value: true, label: '是，已解除/处理' },
+                { value: false, label: '否，未解除/处理' },
+              ] as const).map((option) => {
+                const active = previousRiskAnswer === option.value;
+                return (
+                  <Pressable
+                    key={option.label}
+                    disabled={readOnly || submitted}
+                    onPress={() => setPreviousRiskResolved(option.value)}
+                    className={`flex-1 items-center justify-center min-h-[44px] rounded-sm border px-3 py-2 ${
+                      active ? 'border-accent bg-accent' : 'border-border bg-surface'
+                    }`}
+                  >
+                    <Text
+                      className={`text-sm ${
+                        active ? 'text-on-accent font-semibold' : 'text-text-secondary'
+                      }`}
+                    >
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text className="text-text-muted text-xs mt-2 leading-5">
+              选择“是”并提交后，上一节点在应用内显示为正常/已解除；导出记录仍保留对应阶段的原始风险警告。选择“否”则上一节点保持原风险等级。
+            </Text>
+          </View>
+        ) : null}
+
         {/* 设备检查表 */}
         {grouped.map((group) => (
           <View key={group.equipment} className="mb-5">
@@ -656,7 +721,7 @@ export default function StepsScreen() {
         <StageSection
           stage={stage}
           locked={readOnly || submitted}
-          assessment={currentComplete ? assessNodeRisk(session, currentNodeName) : null}
+          assessment={currentComplete ? assessNodeRiskDisplay(session, currentNodeName) : null}
           onChange={setStage}
         />
       </ScrollView>
@@ -777,20 +842,28 @@ export default function StepsScreen() {
             </Text>
           </View>
         ) : missingReference ? (
-          <View className="mt-2">
-            <Text className="text-warning text-xs leading-5">
-              正常值尚未配置，无法判定。正常值只能从设备配置带入，不在检查表里手填。
-            </Text>
-            {!readOnly && (
-              <Pressable
-                onPress={() => router.push('/equipment-config' as never)}
-                className="flex-row items-center gap-1.5 mt-2 self-start px-3 py-2 rounded-sm border border-warning bg-amber-muted"
-              >
-                <Ionicons name="construct-outline" size={14} color={Colors.warning} />
-                <Text className="text-warning text-xs font-semibold">去设备配置填写设定值</Text>
-              </Pressable>
-            )}
-          </View>
+          !readOnly && !submitted ? (
+            <Pressable
+              onPress={() => router.push('/equipment-config' as never)}
+              className="mt-2 flex-row items-start gap-2 px-3 py-2 rounded-sm border border-warning bg-amber-muted"
+            >
+              <Ionicons
+                name="construct-outline"
+                size={14}
+                color={Colors.warning}
+                style={{ marginTop: 2 }}
+              />
+              <Text className="flex-1 text-warning text-xs leading-5">
+                正常值未配置，无法判定。点击前往「设置 → 机舱燃油+动力系统配置」填写设定值。
+              </Text>
+            </Pressable>
+          ) : (
+            <View className="mt-2 px-3 py-2 rounded-sm border border-warning bg-amber-muted">
+              <Text className="text-warning text-xs leading-5">
+                正常值未配置，无法判定。请到「设置 → 机舱燃油+动力系统配置」填写设定值。
+              </Text>
+            </View>
+          )
         ) : (
           <Text className="text-text-muted text-xs mt-2 leading-5">
             填写实测值后自动判定。
@@ -1048,7 +1121,7 @@ function StageSection({
             className="font-display text-lg mt-1"
             style={{ color: RANK_COLOR[assessment.rank] }}
           >
-            {RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
+            {assessment.resolved ? '已解除' : RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
           </Text>
           <Text className="text-text-secondary text-sm mt-3">可能的危险</Text>
           <Text className="text-text text-sm mt-1 leading-5">{assessment.hazard}</Text>

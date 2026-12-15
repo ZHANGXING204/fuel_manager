@@ -1,25 +1,28 @@
 import { dateAfterHours } from './changeover-progress';
 import { formatDateTimeShort, formatTime } from './data';
 import { describeSulfur, judgeSulfur } from './fuel-compliance';
-import { preparationSafety, type EquipmentRecord } from './equipment-catalog';
+import { FUEL_QUESTIONS, preparationSafety, type EquipmentRecord } from './equipment-catalog';
 import {
   assessNodeRisk,
   EQUIPMENT_CHECK_ITEMS,
+  getNodeRiskResolution,
   isInspectionComplete,
   RISK_RANK_LABEL,
 } from './equipment-check';
 import type { EquipmentInspection, Session } from './types';
 import type { VesselInfo } from './vessel';
-import { parseOffsetHours, shiftIso } from './ship-time';
 
 const MISSING = '未记录';
 
 const VESSEL_FIELDS: { key: keyof VesselInfo; label: string; unit?: string }[] = [
-  { key: 'recordNo', label: '记录编号' },
-  { key: 'voyageRoute', label: '航次起点—终点' },
-  { key: 'recorder', label: '记录责任人' },
+  { key: 'recordNo', label: '记录编号（船名+年月日）' },
+  { key: 'voyageRoute', label: '航次终点' },
+  { key: 'ecaEntryPlan', label: '计划进入控制区时间' },
+  { key: 'plannedChangeover', label: '计划换油开始/完成时间' },
+  { key: 'changeoverLocation', label: '换油地点/水域' },
+  { key: 'recorder', label: '记录人职务' },
   { key: 'shipName', label: '船名' },
-  { key: 'imoNumber', label: 'IMO号' },
+  { key: 'imoNumber', label: 'IMO 号' },
   { key: 'shipType', label: '船型' },
   { key: 'buildYear', label: '建造年份' },
   { key: 'grossTonnage', label: '总吨', unit: 'GT' },
@@ -31,11 +34,11 @@ const VESSEL_FIELDS: { key: keyof VesselInfo; label: string; unit?: string }[] =
   { key: 'engineModel', label: '主机型号' },
   { key: 'engineForm', label: '主机形式' },
   { key: 'nominalPower', label: '主机额定功率', unit: 'kW' },
+  { key: 'minStableRpm', label: '当前主机最低稳定转速', unit: 'r/min' },
+  { key: 'maxContinuousPower', label: '当前主机最大持续功率', unit: 'kW' },
+  { key: 'asternResponseTime', label: '当前正常倒车响应时间', unit: 's' },
   { key: 'fuelSystemStructure', label: '燃油系统结构' },
   { key: 'changeoverControl', label: '转换控制方式' },
-  { key: 'ecaEntryPlan', label: '计划进入控制区时间' },
-  { key: 'plannedChangeover', label: '计划换油开始/完成时间' },
-  { key: 'changeoverLocation', label: '换油地点/水域' },
   { key: 'remarks', label: '特殊说明/既往故障' },
 ];
 
@@ -56,6 +59,8 @@ export interface SheetBlock {
   fields?: SheetField[];
   /** 按顺序渲染的多张表，例如阶段风险因素和阶段检查记录 */
   tables?: SheetTable[];
+  /** 打印在区块最末尾的字段，例如本阶段风险是否已解决 */
+  footer?: SheetField[];
   note?: string;
 }
 
@@ -108,8 +113,7 @@ function inspectionValue(itemKey: string, inspection: EquipmentInspection | unde
 export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDocument {
   const exportedAt = input.exportedAt ?? new Date().toISOString();
   const { session, vessel } = input;
-  const offsetHours = parseOffsetHours(vessel?.shipTimeOffsetHours);
-  const stamp = (value: string) => formatDateTimeShort(shiftIso(value, offsetHours));
+  const stamp = (value: string) => formatDateTimeShort(value);
   const names = session.keyNodes?.names ?? [];
   const times = session.keyNodes?.times ?? [];
   const checkItems = EQUIPMENT_CHECK_ITEMS.filter(
@@ -161,8 +165,8 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
     {
       title: '船舶资料',
       fields: VESSEL_FIELDS.map((field) => ({
-        label: field.label,
-        value: filled(vessel?.[field.key], field.unit),
+        label: field.unit ? `${field.label}（${field.unit}）` : field.label,
+        value: filled(vessel?.[field.key]),
       })),
     },
     {
@@ -182,8 +186,20 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       ],
       tables: [
         {
+          title: '机舱燃油+动力系统配置',
           columns: ['设备', '设定值', '状态', '备注'],
           rows: fuelRows,
+        },
+        {
+          title: '燃油系统自动化清单',
+          columns: ['项目', '记录'],
+          rows: FUEL_QUESTIONS.map((question) => {
+            const answer = session.fuelSystem?.checklist?.[question.key];
+            return [
+              question.label,
+              answer === true ? '是' : answer === false ? '否' : '未记录',
+            ];
+          }),
         },
       ],
     },
@@ -212,6 +228,7 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       const assessment = inspection && isInspectionComplete(inspection, !!session.bdnPhotoUri, index === 0)
         ? assessNodeRisk(session, name)
         : null;
+      const resolution = getNodeRiskResolution(session, name, assessment);
       const factorRows = !assessment
         ? [[MISSING, MISSING, MISSING, MISSING]]
         : assessment.factors.length
@@ -253,6 +270,9 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
             ]),
           },
         ],
+        footer: [
+          { label: '本阶段风险是否已解决', value: resolution },
+        ],
       });
     });
   }
@@ -260,7 +280,7 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
   return {
     title: '船舶换油流程记录',
     status: input.completedAt ? '已归档' : '进行中',
-    exportedAt: formatDateTimeShort(shiftIso(exportedAt, offsetHours)),
+    exportedAt: formatDateTimeShort(exportedAt),
     startedAt: stamp(session.createdAt),
     blocks,
     sampleNote: input.sampleNote,

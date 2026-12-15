@@ -52,8 +52,6 @@ export interface VesselInfo {
   fuelSystemStructure: string;
   /** 转换控制方式 */
   changeoverControl: string;
-  /** 船时相对手机时间的小时差，可正可负 */
-  shipTimeOffsetHours: string;
   /** 与本次换油相关的缺陷、维修或限制 */
   remarks: string;
 }
@@ -83,22 +81,24 @@ export const EMPTY_VESSEL: VesselInfo = {
   engineForm: '',
   fuelSystemStructure: '',
   changeoverControl: '',
-  shipTimeOffsetHours: '',
   remarks: '',
 };
 
-/** 可编辑字段的键集合 */
+/** 开始换油前必须填写完整的字段（与 Web 端保持一致） */
 export const EDITABLE_VESSEL_FIELDS = [
   'shipName',
   'imoNumber',
   'shipType',
-  'draft',
+  'buildYear',
+  'grossTonnage',
   'deadweight',
+  'dimensions',
+  'draftBow',
+  'draft',
   'engineModel',
   'nominalPower',
   'minStableRpm',
   'maxContinuousPower',
-  'asternResponseTime',
 ] as const;
 
 export type EditableVesselField = (typeof EDITABLE_VESSEL_FIELDS)[number];

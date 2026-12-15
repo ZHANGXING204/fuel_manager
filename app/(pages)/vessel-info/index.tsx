@@ -1,4 +1,5 @@
 import { useDialog } from '@/components/DialogProvider';
+import DatePickerInput, { type DatePickerMode } from '@/components/DatePickerInput';
 import PageHeader from '@/components/PageHeader';
 import PressableScale from '@/components/PressableScale';
 import { Colors, Fonts } from '@/lib/theme';
@@ -22,22 +23,30 @@ interface FieldMeta {
   unit?: string;
   editable: boolean;
   options?: string[];
+  control?: DatePickerMode;
 }
 
+const REQUIRED_FIELDS = new Set<string>(EDITABLE_VESSEL_FIELDS);
+
 const FIELDS: FieldMeta[] = [
-  { key: 'recordNo', label: '记录编号', editable: true },
-  { key: 'voyageRoute', label: '航次起点—终点', editable: true },
-  { key: 'ecaEntryPlan', label: '计划进入控制区时间', editable: true },
-  { key: 'plannedChangeover', label: '计划换油开始/完成时间', editable: true },
+  { key: 'recordNo', label: '记录编号（船名+年月日）', editable: true },
+  { key: 'voyageRoute', label: '航次终点', editable: true },
+  { key: 'ecaEntryPlan', label: '计划进入控制区时间', editable: true, control: 'datetime' },
+  { key: 'plannedChangeover', label: '计划换油开始/完成时间', editable: true, control: 'datetime' },
   { key: 'changeoverLocation', label: '换油地点/水域', editable: true },
-  { key: 'recorder', label: '记录责任人', editable: true },
+  {
+    key: 'recorder',
+    label: '记录人职务',
+    editable: true,
+    options: ['轮机长', '大管轮', '二管轮', '三管轮', '其他'],
+  },
   { key: 'shipName', label: '船名', editable: true },
-  { key: 'imoNumber', label: 'IMO号', editable: true },
+  { key: 'imoNumber', label: 'IMO 号', editable: true },
   { key: 'shipType', label: '船型', editable: true },
-  { key: 'buildYear', label: '建造年份', editable: true },
+  { key: 'buildYear', label: '建造年份', editable: true, control: 'month' },
   { key: 'grossTonnage', label: '总吨', unit: 'GT', editable: true },
   { key: 'deadweight', label: '载重吨', unit: 't', editable: true },
-  { key: 'dimensions', label: '船长/船宽/型深（m）', editable: true },
+  { key: 'dimensions', label: '船长/船宽/型深', unit: 'm', editable: true },
   { key: 'draftBow', label: '艏吃水', unit: 'm', editable: true },
   { key: 'draftStern', label: '艉吃水', unit: 'm', editable: true },
   { key: 'draft', label: '平均吃水', unit: 'm', editable: true },
@@ -47,9 +56,8 @@ const FIELDS: FieldMeta[] = [
   { key: 'minStableRpm', label: '当前主机最低稳定转速', unit: 'r/min', editable: true },
   { key: 'maxContinuousPower', label: '当前主机最大持续功率', unit: 'kW', editable: true },
   { key: 'asternResponseTime', label: '当前正常倒车响应时间', unit: 's', editable: true },
-  { key: 'fuelSystemStructure', label: '燃油系统结构', editable: true, options: ['单管', '双管', '混合式', '其他'] },
+  { key: 'fuelSystemStructure', label: '燃油系统结构', editable: true, options: ['单管', '双管', '其他'] },
   { key: 'changeoverControl', label: '转换控制方式', editable: true, options: ['手动', '自动', '半自动'] },
-  { key: 'shipTimeOffsetHours', label: '船时校正（小时，可负）', editable: true },
   { key: 'remarks', label: '特殊说明/既往故障', editable: true },
 ];
 
@@ -84,16 +92,34 @@ export default function VesselInfoScreen() {
     (acc, key) => acc && values[key].trim() !== '',
     true,
   );
+  const missingFields = FIELDS.filter(
+    (field) => REQUIRED_FIELDS.has(field.key) && values[field.key].trim() === '',
+  ).map((field) => `${field.label}${field.unit ? `（${field.unit}）` : ''}`);
 
-  const handleSave = async () => {
+  const handleSave = async (): Promise<boolean> => {
     if (!editableValues) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-      return;
+      showDialog({
+        title: '必填项未完成',
+        message: `开始换油前需要填写以下项目：${missingFields.join('、')}`,
+        buttons: [{ text: '知道了' }],
+      });
+      return false;
     }
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    await saveVesselInfo(values);
-    setSavedValues(values);
-    setEditing(false);
+    try {
+      await saveVesselInfo(values);
+      setSavedValues(values);
+      setEditing(false);
+      return true;
+    } catch {
+      showDialog({
+        title: '保存失败',
+        message: '船舶信息未能保存，请稍后重试。',
+        buttons: [{ text: '知道了' }],
+      });
+      return false;
+    }
   };
 
   const discardChangesAndExit = () => {
@@ -116,9 +142,8 @@ export default function VesselInfoScreen() {
         { text: '继续编辑', style: 'cancel' },
         { text: '不保存', style: 'destructive', onPress: discardChangesAndExit },
         { text: '保存', onPress: async () => {
-          await handleSave();
-          if (!editableValues) return;
-          router.back();
+          const saved = await handleSave();
+          if (saved) router.back();
         } },
       ],
     });
@@ -145,17 +170,19 @@ export default function VesselInfoScreen() {
             船舶资料
           </Text>
           <Text className="text-text-secondary text-sm mt-1 leading-5">
-            {editing
-              ? '请填写完整的船舶基础资料。'
-              : '查看并维护本船的基础资料，用于换油作业参数评估。'}
+            信息可保留，如需要，下一航次可修改。带 * 的项目在开始换油前必须填写。
           </Text>
         </View>
         <View className="border-t border-border-strong mb-6" />
 
-        {FIELDS.map((field) => (
+        {FIELDS.map((field) => {
+          const label = `${field.label}${field.unit ? `（${field.unit}）` : ''}${
+            REQUIRED_FIELDS.has(field.key) ? ' *' : ''
+          }`;
+          return (
           <View key={field.key} className="mb-5">
             <View className="flex-row items-center mb-2">
-              <Text className="flex-1 text-text text-sm">{field.label}</Text>
+              <Text className="flex-1 text-text text-sm">{label}</Text>
               {!field.editable && (
                 <View className="flex-row items-center">
                   <Ionicons
@@ -169,7 +196,13 @@ export default function VesselInfoScreen() {
                 </View>
               )}
             </View>
-            {editing && field.editable && field.options ? (
+            {editing && field.editable && field.control ? (
+              <DatePickerInput
+                value={values[field.key]}
+                mode={field.control}
+                onChange={(value) => setValue(field.key, value)}
+              />
+            ) : editing && field.editable && field.options ? (
               <View className="flex-row flex-wrap gap-2">
                 {field.options.map((option) => {
                   const active = values[field.key] === option;
@@ -199,11 +232,6 @@ export default function VesselInfoScreen() {
                   placeholder="请输入"
                   placeholderTextColor={Colors.textMuted}
                 />
-                {field.unit && (
-                  <View className="px-4 items-center justify-center bg-surface border-l border-border min-w-[64px]">
-                    <Text className="text-text-secondary text-sm">{field.unit}</Text>
-                  </View>
-                )}
               </View>
             ) : (
               <View className="flex-row items-center justify-between py-3 px-4 rounded-sm border border-border bg-input-bg min-h-[52px]">
@@ -215,15 +243,11 @@ export default function VesselInfoScreen() {
                 >
                   {values[field.key] === '' ? '—' : values[field.key]}
                 </Text>
-                {field.unit && values[field.key] !== '' && (
-                  <Text className="text-text-secondary text-sm ml-3">
-                    {field.unit}
-                  </Text>
-                )}
               </View>
             )}
           </View>
-        ))}
+          );
+        })}
       </ScrollView>
 
       <View className="px-4 pt-3 pb-2 border-t border-hairline bg-background">
@@ -233,6 +257,7 @@ export default function VesselInfoScreen() {
               className="flex-row items-center justify-center gap-2 h-[56px] rounded-md border border-border-strong bg-surface px-4"
               onPress={() => {
                 Haptics.selectionAsync();
+                setValues(savedValues);
                 setEditing(false);
               }}
             >
@@ -241,8 +266,10 @@ export default function VesselInfoScreen() {
             </PressableScale>
             <PressableScale
               className="flex-1 flex-row items-center justify-center gap-2 h-[56px] rounded-md bg-accent"
-              onPress={handleSave}
-              disabled={!editableValues}
+              onPress={async () => {
+                const saved = await handleSave();
+                if (saved) router.back();
+              }}
             >
               <Ionicons name="checkmark" size={18} color={Colors.onAccent} />
               <Text className="font-display text-lg text-on-accent">

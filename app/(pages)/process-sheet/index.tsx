@@ -235,6 +235,14 @@ function BlockView({ block }: { block: SheetBlock }) {
       {block.tables?.map((table, index) => (
         <TableView key={`${table.title ?? 'table'}-${index}`} table={table} />
       ))}
+      {block.footer?.map((field) => (
+        <View key={field.label} style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: LINE }}>
+          <Text style={{ width: '38%', color: '#3D4C5C', fontSize: 12, paddingVertical: 7, paddingRight: 8 }}>
+            {field.label}
+          </Text>
+          <Text style={{ flex: 1, color: INK, fontSize: 12, paddingVertical: 7 }}>{field.value}</Text>
+        </View>
+      ))}
     </View>
   );
 }

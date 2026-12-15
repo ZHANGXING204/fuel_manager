@@ -1,9 +1,8 @@
 import { loadVesselInfo } from '@/lib/vessel';
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import * as Haptics from 'expo-haptics';
-import { router, useFocusEffect } from 'expo-router';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { Text, useWindowDimensions, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -44,10 +43,8 @@ const RISK_LABEL: Record<RiskLevel, string> = {
  */
 export default function HomeHero({
   risk,
-  hasInspection,
 }: {
   risk: RiskLevel;
-  hasInspection: boolean;
 }) {
   return (
     <View className="px-5 pt-4">
@@ -60,7 +57,7 @@ export default function HomeHero({
       <Text className="text-text font-body text-[12px] text-center tracking-wide mb-4">
         Ship Fuel Changeover Safety Assessment System (SFC-SAS)
       </Text>
-      <VesselCard risk={risk} hasInspection={hasInspection} />
+      <VesselCard risk={risk} />
     </View>
   );
 }
@@ -70,7 +67,7 @@ export default function HomeHero({
  * 底色随风险等级变化，底部以浅蓝与白色叠浪收边，
  * 右上角为白底圆角风险徽标，左侧展示船舶基础信息。
  */
-function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: boolean }) {
+function VesselCard({ risk }: { risk: RiskLevel }) {
   const [vessel, setVessel] = useState<{
     shipName: string;
     imoNumber: string;
@@ -100,11 +97,6 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
     }, []),
   );
 
-  const openEditor = () => {
-    Haptics.selectionAsync();
-    router.push((hasInspection ? '/risk-factors' : '/vessel-info') as never);
-  };
-
   const rows: { label: string; value: string }[] = [
     { label: '船名', value: vessel?.shipName ?? '' },
     { label: 'IMO编号', value: vessel?.imoNumber ?? '' },
@@ -113,12 +105,7 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
   ];
 
   return (
-    <Pressable
-      onPress={openEditor}
-      className="active:opacity-90"
-      accessibilityRole="button"
-      accessibilityHint={hasInspection ? '查看风险因素详情' : '查看或填写船舶信息'}
-    >
+    <View>
       <View
         className="overflow-hidden"
         style={{ height: 220, borderRadius: 20, backgroundColor: RISK_BG[risk] }}
@@ -167,14 +154,6 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
             <Text className="font-sans-bold text-sm text-[#0E2A47]">
               {RISK_LABEL[risk]}
             </Text>
-            {hasInspection && (
-              <Ionicons
-                name="chevron-forward"
-                size={16}
-                color="#0E2A47"
-                style={{ marginLeft: 4 }}
-              />
-            )}
           </View>
         </View>
 
@@ -216,7 +195,7 @@ function VesselCard({ risk, hasInspection }: { risk: RiskLevel; hasInspection: b
           </View>
         </View>
       </View>
-    </Pressable>
+    </View>
   );
 }
 

@@ -511,6 +511,10 @@ export interface NodeRiskAssessment {
   measure: string;
   closed: ClosureState;
   previousFault: FaultFollowup;
+  /** 应用内展示：该节点风险已被下一节点确认解除 */
+  resolved?: boolean;
+  /** 解除该风险的下一节点名称 */
+  resolvedBy?: string;
 }
 
 /**
@@ -644,20 +648,27 @@ export function adjustRank(
   return rank;
 }
 
-/** 用前后两个节点的异常项判断上一节点故障有没有消除。 */
+/**
+ * 用前后两个节点的异常项判断上一节点故障有没有消除。
+ * 新记录以当前节点最上方的明确选择为准；没有该字段的旧记录沿用原来的自动判断。
+ */
 export function derivePreviousFault(
-  session: {
-    keyNodes?: { names?: string[] };
-    inspections?: Record<string, EquipmentInspection>;
-  },
+  session: Session,
   nodeName: string,
 ): FaultFollowup {
   const names = session.keyNodes?.names ?? [];
   const index = names.indexOf(nodeName);
   if (index <= 0) return '无';
-  const previous = session.inspections?.[names[index - 1]];
+  const previousRisk = getPreviousNodeRisk(session, nodeName);
+  if (!previousRisk) return '无';
+  const answer = getPreviousRiskAnswer(session, nodeName);
+  if (answer !== undefined) return answer ? '已解决' : '未解决';
+  const previous = session.inspections?.[previousRisk.nodeName];
   if (!previous) return '无';
-  const previousFactors = getCurrentRiskFactors(previous, isFirstStage(names, names[index - 1]));
+  const previousFactors = getCurrentRiskFactors(
+    previous,
+    isFirstStage(names, previousRisk.nodeName),
+  );
   if (previousFactors.length === 0) return '无';
   const current = session.inspections?.[nodeName];
   if (!current) return '未解决';
@@ -665,6 +676,101 @@ export function derivePreviousFault(
     getCurrentRiskFactors(current, isFirstStage(names, nodeName)).map((factor) => factor.key),
   );
   return previousFactors.some((factor) => currentKeys.has(factor.key)) ? '未解决' : '已解决';
+}
+
+/** 当前节点对上一节点风险的处理选择；undefined 表示还没确认。 */
+export function getPreviousRiskAnswer(
+  session: Pick<Session, 'stageRecords'>,
+  nodeName: string,
+): boolean | undefined {
+  const answer = session.stageRecords?.[nodeName]?.prevRiskResolved;
+  return typeof answer === 'boolean' ? answer : undefined;
+}
+
+/** 上一节点存在需要处理的原始风险时返回其原始评估。 */
+export function getPreviousNodeRisk(
+  session: Session,
+  nodeName: string,
+): { nodeName: string; assessment: NodeRiskAssessment } | null {
+  const names = session.keyNodes?.names ?? [];
+  const index = names.indexOf(nodeName);
+  if (index <= 0) return null;
+  const previousName = names[index - 1];
+  if (!session.inspections?.[previousName]) return null;
+  const assessment = assessNodeRisk(session, previousName);
+  if (!assessment || assessment.rank === 'low') return null;
+  return { nodeName: previousName, assessment };
+}
+
+/** 有上一节点风险时，必须明确选择是否已解除/处理。 */
+export function isPreviousRiskAnswerMissing(session: Session, nodeName: string): boolean {
+  if (!getPreviousNodeRisk(session, nodeName)) return false;
+  return getPreviousRiskAnswer(session, nodeName) === undefined;
+}
+
+/** 该节点的风险是否已被下一节点确认解除（下一节点提交后才生效）。 */
+export function isNodeRiskResolvedByNext(session: Session, nodeName: string): boolean {
+  const names = session.keyNodes?.names ?? [];
+  const index = names.indexOf(nodeName);
+  if (index < 0) return false;
+  const nextName = names[index + 1];
+  if (!nextName || !session.inspectionCompletedAt?.[nextName]) return false;
+  return session.stageRecords?.[nextName]?.prevRiskResolved === true;
+}
+
+/**
+ * 应用内展示用：被下一节点确认解除的风险显示为正常/已解除。
+ * 原始风险仍由 assessNodeRisk 保留，导出记录使用原始结果，不靠这里改写历史。
+ */
+export function assessNodeRiskDisplay(
+  session: Session,
+  nodeName: string,
+): NodeRiskAssessment | null {
+  const assessment = assessNodeRisk(session, nodeName);
+  if (!assessment) return null;
+  const names = session.keyNodes?.names ?? [];
+  const index = names.indexOf(nodeName);
+  if (
+    assessment.rank !== 'low'
+    && index >= 0
+    && isNodeRiskResolvedByNext(session, nodeName)
+  ) {
+    return {
+      ...assessment,
+      resolved: true,
+      resolvedBy: names[index + 1],
+      rank: 'low',
+      safetyLevel: '正常',
+      score: 1,
+      factors: [],
+      hazard: '该节点原风险已由后续节点确认解除。',
+      measure: '继续按计划监视。',
+      closed: '已闭环',
+    };
+  }
+  return assessment;
+}
+
+/** 导出时每个阶段最后显示“本阶段风险是否已解决”。 */
+export function getNodeRiskResolution(
+  session: Session,
+  nodeName: string,
+  assessment: NodeRiskAssessment | null = assessNodeRisk(session, nodeName),
+): '已解决' | '未解决' | '无风险' | '未判定' {
+  if (!assessment) return '未判定';
+  if (assessment.rank === 'low') return '无风险';
+  const names = session.keyNodes?.names ?? [];
+  const index = names.indexOf(nodeName);
+  const nextName = index >= 0 ? names[index + 1] : undefined;
+  if (!nextName) return '未解决';
+  const nextSubmitted = !!session.inspectionCompletedAt?.[nextName];
+  const answer = session.stageRecords?.[nextName]?.prevRiskResolved;
+  if (typeof answer === 'boolean') {
+    if (!nextSubmitted) return '未解决';
+    return answer ? '已解决' : '未解决';
+  }
+  if (!nextSubmitted) return '未解决';
+  return derivePreviousFault(session, nextName) === '已解决' ? '已解决' : '未解决';
 }
 
 /**

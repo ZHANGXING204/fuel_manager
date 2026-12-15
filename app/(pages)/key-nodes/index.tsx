@@ -52,7 +52,7 @@ function formatHours(h: number): string {
 /**
  * 关键时间节点设置页。
  *
- * 编排顺序：计算换油时间 → 设置关键时间节点 → 选择燃油系统类型 → 开始换油。
+ * 编排顺序：计算换油时间 → 设置关键时间节点 → 开始换油。
  * - 节点数量通过数字上下选择调整，最低 6 个，最多 12 个
  * - 前 3 个节点固定命名为换油前 / 换油中 / 换油后，
  *   后续节点命名为进江安全节点 1、2、……
@@ -212,7 +212,7 @@ export default function KeyNodesScreen() {
     if (editMode) {
       router.back();
     } else {
-      router.replace('/fuel-system');
+      router.replace('/steps');
     }
   };
 

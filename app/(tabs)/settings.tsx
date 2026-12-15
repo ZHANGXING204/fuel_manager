@@ -36,23 +36,13 @@ export default function SettingsScreen() {
     showDialog({
       title: '了解本应用',
       message: [
-        '记录航次、船舶静态资料和燃油系统设备配置。这些资料可以留给下一航次再改。',
-        '按航行计划设置关键节点：换油前、换油中、换油后，以及进江安全节点。节点不少于 6 个，并预置每个节点的时间。',
+        '记录航次、船舶静态资料和机舱燃油+动力系统配置，这些资料可以留给下一航次再改。',
+        '按航行计划设置关键节点：换油前、换油中、换油后，以及进江安全节点。节点不少于 6 个，可在换油后之后直接添加。',
         '每个节点记录设备参数、数据来源和本阶段事件。缺失数据不能按正常处理。',
-        '上一个节点的故障没有解决时，本节点按高风险提示，并给出处置方向。',
-        '每个节点填写安全评价：正常、一般或严重，以及危险和预防措施。',
-        '到理论结束时间后进入历史记录。记录表保留现有版式，供船员和船公司复盘。',
+        '上一节点的故障还没解决时，本节点按高风险提示，并给出处置方向。',
+        '每个节点提交后自动生成风险等级、可能的危险和预防措施。',
+        '到理论结束时间后进入历史记录，记录表按阶段保留风险因素和检查记录，供船员和船公司复盘。',
       ].join('\n'),
-      buttons: [{ text: '知道了' }],
-    });
-  };
-
-  const handleAbout = () => {
-    Haptics.selectionAsync();
-    showDialog({
-      title: '关于船舶换油助手',
-      message:
-        '面向船员的低硫油换油作业辅助工具，提供理论计算、流程引导与记录归档。',
       buttons: [{ text: '知道了' }],
     });
   };
@@ -141,7 +131,7 @@ export default function SettingsScreen() {
           />
           <Row
             icon="construct-outline"
-            label="设备配置"
+            label="机舱燃油+动力系统配置"
             chevron
             onPress={() => {
               Haptics.selectionAsync();
@@ -158,12 +148,6 @@ export default function SettingsScreen() {
             onPress={handleGuide}
           />
           <Row icon="apps-outline" label="应用版本" value={appVersion} />
-          <Row
-            icon="information-circle-outline"
-            label="关于本应用"
-            chevron
-            onPress={handleAbout}
-          />
         </Section>
 
         <Section title="数据管理">

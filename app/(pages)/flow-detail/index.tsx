@@ -13,7 +13,7 @@ import {
 } from '@/lib/changeover-progress';
 import { formatDateTimeShort, formatTime } from '@/lib/data';
 import {
-  assessNodeRisk,
+  assessNodeRiskDisplay,
   getLatestInspection,
   isInspectionComplete,
   RISK_RANK_LABEL,
@@ -23,7 +23,6 @@ import { getHistoryById } from '@/lib/history';
 import { clearPhotoCache } from '@/lib/photos';
 import { saveProcessSheetPdf } from '@/lib/export-process-sheet';
 import { archiveSession, canArchiveSession, shouldAutoArchive } from '@/lib/session-archive';
-import { parseOffsetHours, shiftIso } from '@/lib/ship-time';
 import { loadVesselInfo } from '@/lib/vessel';
 import { Colors } from '@/lib/theme';
 import type { Session } from '@/lib/types';
@@ -38,7 +37,7 @@ const SETUP_ITEMS: {
   key: SetupStage;
   label: string;
   icon: keyof typeof Ionicons.glyphMap;
-  route: '/time-calc' | '/key-nodes' | '/fuel-system';
+  route: '/time-calc' | '/key-nodes';
 }[] = [
   {
     key: 'formula',
@@ -52,12 +51,6 @@ const SETUP_ITEMS: {
     icon: 'git-branch-outline',
     route: '/key-nodes',
   },
-  {
-    key: 'fuelSystem',
-    label: '燃油系统类型设置',
-    icon: 'options-outline',
-    route: '/fuel-system',
-  },
 ];
 
 export default function FlowDetailScreen() {
@@ -66,7 +59,6 @@ export default function FlowDetailScreen() {
   const readOnly = !!historyId;
   const [session, setSession] = useState<Session | null>(null);
   const [now, setNow] = useState(0);
-  const [shipOffsetHours, setShipOffsetHours] = useState(0);
   const [archivedDurationMs, setArchivedDurationMs] = useState<number | null>(null);
   const autoArchiving = useRef(false);
 
@@ -97,8 +89,6 @@ export default function FlowDetailScreen() {
           router.replace('/');
           return;
         }
-        const vessel = await loadVesselInfo();
-        setShipOffsetHours(parseOffsetHours(vessel?.shipTimeOffsetHours));
         setSession(loaded);
         setArchivedDurationMs(durationMs);
         setNow(displayNow);
@@ -150,7 +140,7 @@ export default function FlowDetailScreen() {
         title: '请按顺序填写',
         message: previousName
           ? `请先完成“${previousName}”节点的检查填写。`
-          : '请先完成燃油系统类型设置。',
+          : '请先完成关键节点设置。',
       });
       return;
     }
@@ -239,7 +229,6 @@ export default function FlowDetailScreen() {
     ? dateAfterHours(session.createdAt, nodeTimes[nextNodeIndex] ?? 0)
     : null;
   const nextRemainHours = nextNodeAt ? (nextNodeAt.getTime() - now) / 3600000 : null;
-  const shipClock = formatDateTimeShort(shiftIso(new Date(now).toISOString(), shipOffsetHours));
   const latestInspection = getLatestInspection(session);
   const latestAssessment = latestInspection
     && isInspectionComplete(
@@ -247,7 +236,7 @@ export default function FlowDetailScreen() {
       !!session.bdnPhotoUri,
       (session.keyNodes?.names ?? [])[0] === latestInspection.nodeName,
     )
-    ? assessNodeRisk(session, latestInspection.nodeName)
+    ? assessNodeRiskDisplay(session, latestInspection.nodeName)
     : null;
   const currentRisk = latestAssessment?.rank ?? null;
   const currentRiskFactors = latestAssessment?.factors ?? [];
@@ -290,16 +279,15 @@ export default function FlowDetailScreen() {
                 预计 {formatTime(session.formulaParams.T)}
               </Text>
               <Text className="text-text-secondary font-display text-sm mt-1 leading-5">
-                {formatDateTimeShort(shiftIso(expectedAt.toISOString(), shipOffsetHours))}
+                {formatDateTimeShort(expectedAt)}
               </Text>
-              <Text className="text-text-muted text-xs mt-2 leading-5">
-                船时 {shipClock}
-                {nextRemainHours == null
-                  ? ''
-                  : nextRemainHours >= 0
-                    ? ` · 距${nextNodeName}还有 ${formatTime(nextRemainHours)}`
-                    : ` · ${nextNodeName}已超过计划 ${formatTime(-nextRemainHours)}`}
-              </Text>
+              {nextRemainHours == null ? null : (
+                <Text className="text-text-muted text-xs mt-2 leading-5">
+                  {nextRemainHours >= 0
+                    ? `距${nextNodeName}还有 ${formatTime(nextRemainHours)}`
+                    : `${nextNodeName}已超过计划 ${formatTime(-nextRemainHours)}`}
+                </Text>
+              )}
             </View>
           </View>
           <View className="flex-row items-center justify-between min-h-[64px] px-5 py-3 border-t border-hairline bg-surface-light/60">
@@ -487,12 +475,12 @@ function NodeRiskLine({
   session: Session;
   nodeName: string;
 }) {
-  const assessment = assessNodeRisk(session, nodeName);
+  const assessment = assessNodeRiskDisplay(session, nodeName);
   if (!assessment) return null;
   const color = { low: Colors.success, medium: Colors.warning, high: Colors.error }[assessment.rank];
   return (
     <Text className="text-sm mt-1 leading-5" style={{ color }}>
-      {RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
+      {assessment.resolved ? '已解除' : RISK_RANK_LABEL[assessment.rank]} · {assessment.safetyLevel}
     </Text>
   );
 }

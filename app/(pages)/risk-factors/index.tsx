@@ -1,7 +1,7 @@
 import PageHeader from '@/components/PageHeader';
 import { formatDateTimeShort } from '@/lib/data';
 import {
-  assessNodeRisk,
+  assessNodeRiskDisplay,
   getLatestInspection,
   isInspectionComplete,
   type CurrentRiskFactor,
@@ -113,7 +113,7 @@ export default function RiskFactorsScreen() {
     )
   );
   const assessment = ready && session && selected
-    ? assessNodeRisk(session, selected.nodeName)
+    ? assessNodeRiskDisplay(session, selected.nodeName)
     : null;
   const factors = selected ? (assessment?.factors ?? []) : [];
   const rank = assessment?.rank ?? null;
@@ -121,9 +121,12 @@ export default function RiskFactorsScreen() {
   const recordedAt = selected
     ? session?.inspectionCompletedAt?.[selected.nodeName] ?? session?.updatedAt
     : null;
-  const summary = readOnly
-    ? `该节点的检查结果记录了 ${factors.length} 项风险因素。`
-    : `最近填写的检查结果记录了 ${factors.length} 项风险因素。`;
+  const resolved = assessment?.resolved === true;
+  const summary = resolved
+    ? `该节点原风险已由后续节点「${assessment?.resolvedBy ?? ''}」确认解除。`
+    : readOnly
+      ? `该节点的检查结果记录了 ${factors.length} 项风险因素。`
+      : `最近填写的检查结果记录了 ${factors.length} 项风险因素。`;
 
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
@@ -186,7 +189,7 @@ export default function RiskFactorsScreen() {
                 className="font-display-black text-2xl"
                 style={{ color: rankContent.foreground }}
               >
-                {rankContent.label}
+                {resolved ? '已解除' : rankContent.label}
               </Text>
               {assessment ? (
                 <Text className="text-sm mt-1" style={{ color: rankContent.secondary }}>
@@ -197,7 +200,7 @@ export default function RiskFactorsScreen() {
                 className="text-sm leading-6 mt-2"
                 style={{ color: rankContent.secondary }}
               >
-                {rankContent.description}
+                {resolved ? '该节点原风险已由后续节点确认解除。' : rankContent.description}
               </Text>
               <Text
                 className="text-sm leading-6"
@@ -251,7 +254,9 @@ export default function RiskFactorsScreen() {
                 <Ionicons name="checkmark-circle-outline" size={64} color={Colors.success} />
                 <Text className="text-text font-display text-lg mt-4">未发现风险因素</Text>
                 <Text className="text-text-muted text-sm text-center mt-2 leading-5">
-                  最近填写节点的各项检查结果均未触发异常条件。
+                  {resolved
+                    ? '该节点原风险已在后续节点确认解除。'
+                    : '最近填写节点的各项检查结果均未触发异常条件。'}
                 </Text>
               </View>
             )}

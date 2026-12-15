@@ -11,6 +11,17 @@ export function formatTime(hours: number): string {
   return `${h}小时${m}分钟`;
 }
 
+/**
+ * 将距计划完成时间的小时数格式化为倒计时文案。
+ * 正数为剩余时间，负数为已超时间。
+ */
+export function formatCountdown(hours: number): string {
+  if (!Number.isFinite(hours)) return '—';
+  if (hours > 0) return `剩余 ${formatTime(hours)}`;
+  if (hours === 0) return '已到时间';
+  return `已超 ${formatTime(-hours)}`;
+}
+
 function toDate(value: Date | string): Date {
   return value instanceof Date ? value : new Date(value);
 }
