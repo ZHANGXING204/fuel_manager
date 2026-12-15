@@ -169,7 +169,7 @@ function save() {
   }));
   if (bdn) localStorage.setItem(KEY + ':bdn', bdn);
   else localStorage.removeItem(KEY + ':bdn');
-  // 拍照扫描入口已移除：顺手清掉旧版本留下的样张缓存，避免继续占用配额。
+  // 合格证扫描入口已移除：顺手清掉旧版本留下的样张缓存，避免继续占用配额。
   localStorage.removeItem(KEY + ':cert');
 }
 
@@ -544,7 +544,14 @@ function riskOf(inspection, nodeName, session = state.session) {
   if (!inspection) return null;
   const names = session?.keyNodes?.names || [];
   const nodeIndex = Math.max(0, names.indexOf(nodeName));
-  const previousFault = previousFaultOf(session, nodeIndex);
+  // 新记录以当前节点最上方的明确选择为准；没有该字段的旧记录沿用原来的自动判断。
+  const previousRisk = previousNodeRisk(session, nodeIndex);
+  const answer = previousRiskAnswer(session, nodeIndex);
+  const previousFault = !previousRisk
+    ? '无'
+    : answer === undefined
+      ? previousFaultOf(session, nodeIndex)
+      : answer ? '已解决' : '未解决';
   // 扣分都是 0.1 的整数倍，用「十分之一」为单位做整数累加。
   // 直接小数相加会出现 0.1+0.3+0.1=0.5000000000000001，把 R=0.5 的高风险错判成中风险。
   const penalties = [1, 1, 1, 3, 5, 5, 5, 5, 1, 1, 1];
@@ -597,6 +604,87 @@ function previousFaultOf(session, nodeIndex) {
   if (!current) return '未解决';
   const currentKeys = new Set(riskFactorsOf(current, nodeIndex).map((factor) => factor.key));
   return previousKeys.some((key) => currentKeys.has(key)) ? '未解决' : '已解决';
+}
+
+/** 当前节点对上一节点风险的处理选择；undefined 表示还没确认。 */
+function previousRiskAnswer(session, nodeIndex) {
+  const name = session?.keyNodes?.names?.[nodeIndex];
+  if (!name) return undefined;
+  const answer = session?.stageRecords?.[name]?.prevRiskResolved;
+  return typeof answer === 'boolean' ? answer : undefined;
+}
+
+/** 上一节点存在需要处理的原始风险吗？ */
+function previousNodeRisk(session, nodeIndex) {
+  if (!session || nodeIndex <= 0) return null;
+  const names = session?.keyNodes?.names || [];
+  const name = names[nodeIndex - 1];
+  const inspection = session?.inspections?.[name];
+  if (!name || !inspection) return null;
+  const risk = riskOf(inspection, name, session);
+  if (!risk || risk.rank === 'low') return null;
+  return { name, risk };
+}
+
+/** 只有下一节点提交后，“已解除/已处理”才生效。 */
+function riskResolvedByNext(session, nodeIndex) {
+  const names = session?.keyNodes?.names || [];
+  const nextName = names[nodeIndex + 1];
+  if (!nextName || !session?.inspectionCompletedAt?.[nextName]) return false;
+  return session?.stageRecords?.[nextName]?.prevRiskResolved === true;
+}
+
+/**
+ * 应用内展示用：被下一节点确认解除的风险显示为正常/已解除。
+ * 原始风险仍由 riskOf 保留，导出记录使用原始结果，不能靠这里改写历史。
+ */
+function displayRiskOf(inspection, nodeName, session = state.session) {
+  const risk = riskOf(inspection, nodeName, session);
+  if (!risk) return null;
+  const names = session?.keyNodes?.names || [];
+  const index = names.indexOf(nodeName);
+  if (risk.rank !== 'low' && index >= 0 && riskResolvedByNext(session, index)) {
+    return {
+      ...risk,
+      resolved: true,
+      resolvedBy: names[index + 1],
+      rank: 'low',
+      label: '已解除',
+      safety: '正常',
+      score: 1,
+      factors: [],
+      closed: '已闭环',
+      hazard: '该节点原风险已由后续节点确认解除。',
+      measure: '继续按计划监视。',
+    };
+  }
+  return risk;
+}
+
+/** 导出时每个阶段最后显示“本阶段风险是否已解决”。 */
+function nodeRiskResolution(session, nodeIndex, risk) {
+  if (!risk) return '未判定';
+  if (risk.rank === 'low') return '无风险';
+  const names = session?.keyNodes?.names || [];
+  const nextName = names[nodeIndex + 1];
+  if (!nextName) return '未解决';
+  const nextStage = session?.stageRecords?.[nextName];
+  const answer = typeof nextStage?.prevRiskResolved === 'boolean'
+    ? nextStage.prevRiskResolved
+    : undefined;
+  if (answer !== undefined) {
+    if (!session?.inspectionCompletedAt?.[nextName]) return '未解决';
+    return answer ? '已解决' : '未解决';
+  }
+  // 旧记录没有显式确认字段，沿用原先自动判断“上一节点故障”的口径。
+  if (!session?.inspectionCompletedAt?.[nextName]) return '未解决';
+  return previousFaultOf(session, nodeIndex + 1) === '已解决' ? '已解决' : '未解决';
+}
+
+/** 有上一节点风险时，必须明确选择是否已解除/处理。 */
+function previousRiskAnswerMissing(session, nodeIndex) {
+  if (!previousNodeRisk(session, nodeIndex)) return false;
+  return previousRiskAnswer(session, nodeIndex) === undefined;
 }
 
 function itemHit(inspection, key) {
@@ -894,7 +982,22 @@ function progressSteps() {
     { key: 'keyNodes', label: '关键节点设置', done: !!session?.keyNodes },
   ];
   (session?.keyNodes?.names || []).forEach((name, index) => {
-    steps.push({ key: `node:${index}`, label: name, done: nodeDone(index, session) });
+    // 节点卡片颜色跟随应用内当前风险：正常绿、中风险黄、高风险红。
+    // 已由下一节点确认解除的风险通过 displayRiskOf 变回正常绿。
+    const inspection = session?.inspections?.[name];
+    let riskRank = null;
+    if (session && inspection
+      && inspectionComplete(inspection, !!session.bdnPhoto, index)
+      && !previousRiskAnswerMissing(session, index)) {
+      const risk = displayRiskOf(inspection, name, session);
+      riskRank = risk?.rank || null;
+    }
+    steps.push({
+      key: `node:${index}`,
+      label: name,
+      done: nodeDone(index, session),
+      riskRank,
+    });
   });
   return steps;
 }
@@ -930,7 +1033,8 @@ function stepCell(step, current, session) {
   const hint = status === 'done' ? '已完成'
     : status === 'current' ? '进行中'
       : open ? '待填写' : '未完成';
-  const cls = `pill-step ${status}${open ? '' : ' locked'}`;
+  const riskCls = step.riskRank ? ` risk-${step.riskRank}` : '';
+  const cls = `pill-step ${status}${open ? '' : ' locked'}${riskCls}`;
   const body = `<b>${esc(step.label)}</b><small>${hint}</small>`;
   if (!open) return `<div class="${cls}">${body}</div>`;
   return `<button type="button" class="${cls}" data-step="${step.key}">${body}</button>`;
@@ -979,14 +1083,19 @@ function homeView() {
           ${session ? '<button type="button" class="text-btn" data-action="open-flow">查看流程详情</button>' : ''}
         </div>
       </div>
-      ${notice ? `<div class="notice"><span>${minutes <= 0 ? `已到${esc(nodeName)}，请填写设备检查` : `还有 ${minutes} 分钟到${esc(nodeName)}`}</span><button type="button" class="btn" data-open="node/${nodeIndex}" data-edit="1">去填写</button></div>` : ''}
-      <div class="step-area">
-        <div class="step-grid">
-          ${steps.map((step) => stepCell(step, current, session)).join('')}
+      <div class="flow-region">
+        ${notice ? `<div class="notice"><span>${minutes <= 0 ? `已到${esc(nodeName)}，请填写设备检查` : `还有 ${minutes} 分钟到${esc(nodeName)}`}</span><button type="button" class="btn" data-open="node/${nodeIndex}" data-edit="1">去填写</button></div>` : ''}
+        <div class="step-area">
+          <section class="flow-box">
+            <div class="flow-box-head"><span class="flow-box-title">换油流程</span></div>
+            <div class="step-grid">
+              ${steps.map((step) => stepCell(step, current, session)).join('')}
+            </div>
+          </section>
         </div>
-        ${session ? '' : '<div class="start-row"><span>换油流程</span><button class="btn" type="button" data-action="start">开始</button></div>'}
+        ${session ? '' : '<div class="mask"><div class="mask-title">换油流程</div><button class="btn" type="button" data-action="start">开始</button></div>'}
       </div>
-    </section>
+      </section>
     <section class="panel home-history">
       <b>历史记录</b>
       <p class="history-intro">全部关键节点提交并到达理论结束时间后，本次换油流程自动归档到这里。每条记录保留换油计划、各节点的设备检查与阶段事件、当时算出的风险等级和处置建议，点开即可查看并导出记录表，供船员复盘和船公司核查。</p>
@@ -1251,6 +1360,25 @@ function inspectView() {
   const inspection = session.inspections?.[name] || blankInspection();
   const locked = ctx.readOnly || !!session.inspectionCompletedAt?.[name];
   const stage = session.stageRecords?.[name] || {};
+  const previousRisk = previousNodeRisk(session, index);
+  const previousRiskAnswered = typeof stage.prevRiskResolved === 'boolean'
+    ? stage.prevRiskResolved
+    : undefined;
+  const previousAnswerMissing = previousRiskAnswerMissing(session, index);
+  const previousRiskBlock = previousRisk ? `
+    <section class="card prev-risk-card" style="margin-bottom:16px">
+      <h2>上一节点风险处理</h2>
+      <p class="prev-risk-line">上一节点「${esc(previousRisk.name)}」：${esc(previousRisk.risk.label)}（安全评价：${esc(previousRisk.risk.safety)}）</p>
+      <p class="prev-risk-detail">${previousRisk.risk.factors.length
+        ? `风险因素：${esc(previousRisk.risk.factors.map((factor) => factor.title).join('；'))}`
+        : '上一节点因前置风险未解决被判为高风险。'}</p>
+      <div class="label-line">上一节点风险是否已解除/处理？</div>
+      <div class="choice">
+        <button type="button" class="${previousRiskAnswered === true ? 'on' : ''}" data-prev-risk="yes" ${locked ? 'disabled' : ''}>是，已解除/处理</button>
+        <button type="button" class="${previousRiskAnswered === false ? 'on' : ''}" data-prev-risk="no" ${locked ? 'disabled' : ''}>否，未解除/处理</button>
+      </div>
+      <p class="note">选择“是”并提交后，上一节点在应用内显示为正常/已解除；导出记录仍保留对应阶段的原始风险警告。选择“否”则上一节点保持原风险等级。</p>
+    </section>` : '';
   const items = checksFor(index);
   const groups = [];
   items.forEach((item) => {
@@ -1262,7 +1390,8 @@ function inspectView() {
   const photoBlock = photo.startsWith('data:')
     ? `<img class="preview" alt="BDN" src="${photo}" />`
     : photo ? '<div class="drop">已保存 BDN 燃油照片</div>' : '<div class="drop">还没有照片</div>';
-  const complete = inspectionComplete(inspection, !!photo, index);
+  const checksComplete = inspectionComplete(inspection, !!photo, index);
+  const complete = checksComplete && !previousAnswerMissing;
   const assessment = complete ? riskOf(inspection, name, session) : null;
   // 硫含量判定：只看 BDN 识别到的硫含量，其余检测项不参与
   const sulfurCheck = judgeSulfur(photo ? DEMO_BDN_FIELDS : []);
@@ -1283,6 +1412,7 @@ function inspectView() {
   return `
     ${header(ctx.readOnly ? '历史设备检查记录' : '设备检查记录')}
     <p class="lede">${esc(name)} · 第 ${index + 1} / ${names.length} 个节点 · 节点时间 ${esc(formatTime(session.keyNodes.times[index] || 0))}</p>
+    ${previousRiskBlock}
     <section class="card" style="margin-bottom:16px">
       <h2>BDN 燃油照片</h2>
       <p>全程只留一张。拍过之后，后面的节点不用再拍。</p>
@@ -1310,7 +1440,9 @@ function inspectView() {
             <p>${esc(assessment.measure)}</p>
             <p class="note">上一节点故障：${esc(assessment.previousFault)} · 风险${esc(assessment.closed)}</p>
           </div>
-        ` : '<p class="note">完成本节点检查后，系统给出风险等级。</p>'}
+        ` : `<p class="note">${previousAnswerMissing
+          ? '请先确认上一节点风险是否已解除/处理，再生成风险等级。'
+          : '完成本节点检查后，系统给出风险等级。'}</p>`}
       </section>
       <div><button class="btn" type="submit" ${locked ? 'disabled' : ''}>${locked ? '已提交' : '提交'}</button></div>
     </form>
@@ -1514,6 +1646,7 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
     const risk = inspection && inspectionComplete(inspection, !!session.bdnPhoto, index)
       ? riskOf(inspection, name, session)
       : null;
+    const resolution = nodeRiskResolution(session, index, risk);
     const factorRows = !risk
       ? [['未记录', '未记录', '未记录', '未记录']]
       : risk.factors.length
@@ -1543,6 +1676,10 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
           columns: ['设备', '检查项目', '记录'],
           rows: checksFor(index).map((item) => [item.equipment, item.item, inspectionText(item, inspection)]),
         },
+      ],
+      // 打印在阶段最末尾：保留本阶段原始风险警告，同时说明是否已被下一节点解除。
+      footer: [
+        { label: '本阶段风险是否已解决', value: resolution },
       ],
     });
   });
@@ -1576,7 +1713,7 @@ function sheetView() {
     <section class="paper record">
       <h2>${esc(current.sheet.title)}</h2>
       <p class="record-meta">状态 ${esc(current.sheet.status)} · 开始于 ${esc(current.sheet.startedAt)} · 导出时间 ${esc(current.sheet.exportedAt)}</p>
-      ${current.sheet.blocks.map((block) => `<h3>${esc(block.title)}</h3>${block.note ? `<p class="record-meta">${esc(block.note)}</p>` : ''}${block.fields ? `<table class="record-table"><tbody>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</tbody></table>` : ''}${(block.tables || []).map(sheetTable).join('')}`).join('')}
+      ${current.sheet.blocks.map((block) => `<h3>${esc(block.title)}</h3>${block.note ? `<p class="record-meta">${esc(block.note)}</p>` : ''}${block.fields ? `<table class="record-table"><tbody>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</tbody></table>` : ''}${(block.tables || []).map(sheetTable).join('')}${(block.footer || []).map((field) => `<table class="record-table"><tbody><tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr></tbody></table>`).join('')}`).join('')}
       <p class="record-meta">本表只收录已填写的换油过程记录。燃油信息暂不列入。</p>
     </section>
     <div class="sheet-actions"><button type="button" class="btn" data-action="save-sheet" ${saved ? 'disabled' : ''}>${label}</button></div>
@@ -1591,7 +1728,7 @@ function sheetFileName(sheet) {
 
 function downloadSheet(sheet, fileName) {
   const tables = (block) => (block.tables || []).map((table) => `${table.title ? `<p>${esc(table.title)}</p>` : ''}<table><tr>${table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr>${table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table>`).join('');
-  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${tables(block)}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${tables(block)}${(block.footer || []).map((field) => `<table><tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr></table>`).join('')}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   link.download = fileName;
@@ -1633,7 +1770,7 @@ function riskView() {
   const index = ctx.readOnly ? (Number.isInteger(state.riskNode) ? state.riskNode : names.length - 1) : latestIndex;
   const name = names[index] || '';
   const inspection = name ? session.inspections?.[name] : null;
-  const risk = inspection ? riskOf(inspection, name, session) : null;
+  const risk = inspection ? displayRiskOf(inspection, name, session) : null;
   const recordedAt = name ? session.inspectionCompletedAt?.[name] : null;
   return `
     ${header(ctx.readOnly ? '历史风险评估' : '当前风险因素')}
@@ -1641,11 +1778,15 @@ function riskView() {
     ${risk ? `
       <section class="risk-hero ${risk.rank}">
         <h2>${esc(risk.label)}</h2>
-        <p>安全评价：${esc(risk.safety)} · 风险${esc(risk.closed)} · R = ${risk.score.toFixed(2)}</p>
-        <p>${esc(name)} 的检查结果记录了 ${risk.factors.length} 项风险因素。</p>
+        <p>安全评价：${esc(risk.safety)} · ${risk.resolved
+          ? `风险已由「${esc(risk.resolvedBy)}」节点解除`
+          : `风险${esc(risk.closed)} · R = ${risk.score.toFixed(2)}`}</p>
+        <p>${risk.resolved
+          ? `该节点原风险已由后续节点「${esc(risk.resolvedBy)}」确认解除。`
+          : `${esc(name)} 的检查结果记录了 ${risk.factors.length} 项风险因素。`}</p>
         ${recordedAt ? `<p class="note">最近更新 ${esc(formatDateTimeShort(recordedAt))}</p>` : ''}
       </section>
-      <div class="section-label">当前风险因素（${risk.factors.length} 项）</div>
+      <div class="section-label">${risk.resolved ? '风险因素（已解除）' : `当前风险因素（${risk.factors.length} 项）`}</div>
       ${risk.factors.length ? `<div class="factor-list">${risk.factors.map((factor) => `
         <div class="factor">
           <div class="factor-equipment">${esc(factor.equipment)}</div>
@@ -1653,7 +1794,9 @@ function riskView() {
           <div class="factor-detail">${esc(factor.detail)}</div>
           ${factor.advice ? `<div class="factor-advice">${esc(factor.advice)}</div>` : ''}
         </div>
-      `).join('')}</div>` : '<div class="card"><p>本节点各项检查结果均未触发异常条件。</p></div>'}
+      `).join('')}</div>` : `<div class="card"><p>${risk.resolved
+        ? '该节点风险已在后续节点确认解除。'
+        : '本节点各项检查结果均未触发异常条件。'}</p></div>`}
       <div class="section-label">危险与处置</div>
       <section class="card">
         <h3>可能的危险</h3>
@@ -2074,6 +2217,24 @@ function bind() {
     back();
   }
 
+  app.querySelectorAll('[data-prev-risk]').forEach((node) => {
+    node.addEventListener('click', () => {
+      if (ctx.readOnly || node.disabled) return;
+      const form = app.querySelector('[data-form="inspect"]');
+      if (!form) return;
+      const index = Number(form.dataset.node);
+      const name = captureInspectForm(index);
+      const value = node.dataset.prevRisk === 'yes';
+      state.session.stageRecords = state.session.stageRecords || {};
+      state.session.stageRecords[name] = {
+        ...(state.session.stageRecords[name] || {}),
+        prevRiskResolved: value,
+      };
+      save();
+      render();
+    });
+  });
+
   app.querySelectorAll('[data-source]').forEach((node) => {
     node.addEventListener('click', () => {
       if (ctx.readOnly || node.disabled) return;
@@ -2119,6 +2280,14 @@ function bind() {
     const name = state.session.keyNodes.names[index];
     if (state.session.inspectionCompletedAt?.[name]) return;
     captureInspectForm(index);
+    if (previousRiskAnswerMissing(state.session, index)) {
+      showDialog({
+        title: '上一节点风险未确认',
+        message: '请先在页面上方选择上一节点风险是否已解除/处理。',
+        buttons: [{ text: '知道了', action: 'close' }],
+      });
+      return;
+    }
     let inspection = state.session.inspections[name] || blankInspection();
     // 偏差项缺正常值就没有判定依据，不能按正常放过去
     const unresolved = checksFor(index)

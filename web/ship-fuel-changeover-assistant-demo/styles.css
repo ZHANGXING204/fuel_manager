@@ -91,7 +91,37 @@ a { color: inherit; }
  * 步骤区是遮罩的定位容器：未开始流程时只盖住进度格子，
  * 上面的船舶资料、当前节点统计仍然可点。
  */
+.flow-region { position: relative; }
 .step-area { position: relative; }
+/* 未开始流程时只遮住看板下方流程区，上方船舶资料和统计保持原状。 */
+.mask {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: #ffffff;
+}
+.mask-title { color: var(--ink); font-size: 24px; }
+/* 换油流程容器：换油时间计算、关键节点设置和开始按钮都收在其中。 */
+.flow-box {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-sm);
+  background: #f8fafc;
+}
+.flow-box-head {
+  display: flex;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.flow-box-title { color: var(--muted); font-size: 18px; }
+.flow-box .step-grid { margin-top: 0; }
 .step-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
@@ -151,6 +181,28 @@ a { color: inherit; }
   cursor: default;
 }
 .step-grid .pill-step.locked small { color: #5c7893; }
+/* 有风险评估的节点：状态色跟随当前风险，解除后回到正常绿色。 */
+.step-grid .pill-step.risk-low {
+  color: #ffffff;
+  background: #1f8f5f;
+  border-color: #1f8f5f;
+}
+.step-grid .pill-step.risk-low small { color: #e4f5ec; }
+.step-grid .pill-step.risk-medium {
+  color: #3f2f00;
+  background: #f2c94c;
+  border-color: #d9b134;
+}
+.step-grid .pill-step.risk-medium small { color: #5a4500; }
+.step-grid .pill-step.risk-high {
+  color: #ffffff;
+  background: #c0392b;
+  border-color: #c0392b;
+}
+.step-grid .pill-step.risk-high small { color: #ffe3df; }
+.step-grid .pill-step.risk-low.current { box-shadow: 0 0 0 3px rgba(31, 143, 95, 0.18); }
+.step-grid .pill-step.risk-medium.current { box-shadow: 0 0 0 3px rgba(217, 177, 52, 0.25); }
+.step-grid .pill-step.risk-high.current { box-shadow: 0 0 0 3px rgba(192, 57, 43, 0.22); }
 .step-grid .pill-step.done:hover,
 .step-grid .pill-step.current:hover,
 .step-grid .pill-step.pending:hover { outline: 2px solid rgba(18, 18, 18, 0.24); outline-offset: 2px; }
@@ -260,19 +312,6 @@ button:disabled, .pill-step.locked { cursor: default; }
 .row-main { display: block; }
 .row-main small { display: block; margin-top: 4px; color: var(--muted); }
 .muted { color: var(--muted); }
-/* 未开始流程时给一行提示 + 开始按钮，不再用遮罩盖住进度格子。 */
-.start-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin-top: 18px;
-  padding: 14px 16px;
-  border: 1px dashed var(--line);
-  border-radius: var(--radius-sm);
-  background: #f8fafc;
-}
-.start-row > span { color: var(--muted); font-size: 18px; }
 .notice {
   display: flex;
   width: 100%;
@@ -428,6 +467,19 @@ input:disabled, select:disabled { background: #eef3f7; border-color: #c5d0da; co
   font-family: var(--kai);
 }
 .choice button.on { background: var(--brass); color: #ffffff; border-color: transparent; }
+
+/* 当前节点最上方：上一节点风险是否已解除/处理。 */
+.prev-risk-card {
+  border-color: #c48a12;
+  background: #fffaf0;
+}
+.prev-risk-card h2 { color: #8a6207; }
+.prev-risk-card .prev-risk-line {
+  color: #121212;
+  font-size: 21px;
+  margin-bottom: 8px;
+}
+.prev-risk-card .prev-risk-detail { margin-bottom: 14px; }
 
 .paper {
   background: var(--paper);
