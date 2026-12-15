@@ -224,6 +224,19 @@ function hydrate() {
   }
 }
 
+/** 判断浏览器里是否已经有值得迁移到服务器的旧数据。 */
+function hasMeaningfulLocalData() {
+  if (state.session || (state.history?.length ?? 0) > 0) return true;
+  if (Object.keys(state.savedSheets || {}).length > 0) return true;
+  if (Object.values(state.vessel || {}).some((value) => String(value ?? '').trim())) return true;
+  if (Object.values(state.extraQuestions || {}).some((value) => value === true)) return true;
+  return (state.equipment || []).some((item) =>
+    item.installed === false
+    || item.status === '正常'
+    || [item.spec, item.setpoint, item.temperatureSetpoint, item.pressureSetpoint, item.viscositySetpoint, item.lastService, item.remark]
+      .some((value) => String(value ?? '').trim() !== ''));
+}
+
 function canSyncWithServer() {
   return typeof window !== 'undefined' && typeof window.fetch === 'function';
 }
@@ -312,7 +325,7 @@ async function boot() {
   serverSyncReady = true;
   render();
   // 服务器还没有数据时，把当前浏览器里的旧数据补上去。
-  if (!loadedRemote) scheduleServerSave(0);
+  if (!loadedRemote && hasMeaningfulLocalData()) scheduleServerSave(0);
 }
 
 function seed() {
