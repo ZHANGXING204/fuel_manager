@@ -5,7 +5,7 @@ const _packageName = 'com.rosemoe.fuelchangeover';
 const config: ExpoConfig = {
   name: '船舶换油助手',
   slug: 'fuel-changeover',
-  version: '1.0.4',
+  version: '1.0.5',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'fuelchangeover',

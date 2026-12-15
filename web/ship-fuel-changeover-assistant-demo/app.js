@@ -1327,7 +1327,7 @@ function settingsView() {
       <section class="card">
         <h2>关于</h2>
         <button class="list-row" data-action="guide"><span>了解本应用</span><span class="chev">›</span></button>
-        <div class="list-row"><span>应用版本</span><span>1.0.4</span></div>
+        <div class="list-row"><span>应用版本</span><span>1.0.5</span></div>
       </section>
       <section class="card settings-wide">
         <h2>数据管理</h2>
