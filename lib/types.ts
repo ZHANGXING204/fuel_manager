@@ -100,7 +100,7 @@ export interface EquipmentInspection {
    */
   numericValues: Record<string, string>;
   /**
-   * 与正常值比较的项的参考值（a3 出口温度、a20 三通阀温度等）。
+   * 需要显示设定值的项的快照（偏差项，以及只记录不比较的主机转速等）。
    * 参考值来自设备配置的设定值，可在此覆盖。
    */
   referenceValues?: Record<string, string>;

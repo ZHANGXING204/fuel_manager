@@ -39,6 +39,11 @@ export interface EquipmentCheckItem {
   note?: string;
   /** 仅记录数值，不做正常/偏离判断 */
   plain?: boolean;
+  /** 普通数值项旁边仍要显示的设定值来源（只读，不参与自动比较） */
+  referenceFrom?: string;
+  /** 实测值/设定值显示名称 */
+  measuredLabel?: string;
+  referenceLabel?: string;
   /**
    * 需要与正常值比较偏差（文档里带 ±% 的项）。
    * 填了参考值时按公式自动判定，没填参考值时才退回人工选择。
@@ -157,6 +162,9 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     inputType: 'numeric',
     unit: 'r/min',
     plain: true,
+    referenceFrom: 'engine-speed',
+    measuredLabel: '实际转速',
+    referenceLabel: '设定转速',
   },
   {
     key: 'a9',

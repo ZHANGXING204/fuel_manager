@@ -108,7 +108,10 @@ const CHECKS = [
   { key: 'a5', equipment: '精滤器', item: '是否堵塞', options: ['是', '否'] },
   { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '异常'] },
   { key: 'a7', equipment: '主机', item: '排气温度（即使一缸有问题也要记录）', options: ['正常', '不正常'] },
-  { key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, plain: true },
+  {
+    key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, plain: true,
+    referenceFrom: 'engine-speed', measuredLabel: '实际转速', referenceLabel: '设定转速',
+  },
   { key: 'a9', equipment: '主机', item: '负荷（浮动5%为异常）', options: ['正常', '异常'] },
   { key: 'a19', equipment: '传感器', item: '温度/压力/黏度/压差是否报警', options: ['正常', '报警'] },
 ];
@@ -541,7 +544,8 @@ function resolveReference(inspection, key) {
   const stored = String(inspection?.referenceValues?.[key] ?? '').trim();
   if (stored) return stored;
   if (ctx.readOnly) return '';
-  const fromEquipment = DEVIATION_SPECS[key]?.referenceFrom;
+  const fromEquipment = DEVIATION_SPECS[key]?.referenceFrom
+    || CHECKS.find((item) => item.key === key)?.referenceFrom;
   if (!fromEquipment) return '';
   // 初始化演示数据时 state 可能还没赋值，这里要容错
   const list = (typeof state !== 'undefined' && state?.equipment) || [];
@@ -573,6 +577,13 @@ function applyDerivedFlags(inspection) {
       ? `偏离（${result.percent.toFixed(1)}%）`
       : '正常';
   });
+  // 只记录、不自动比较的项也保存当时的设定值快照。
+  CHECKS
+    .filter((item) => item.plain && item.referenceFrom)
+    .forEach((item) => {
+      const reference = resolveReference(inspection, item.key);
+      if (reference) next.referenceValues[item.key] = reference;
+    });
   return next;
 }
 
@@ -1718,6 +1729,22 @@ function checkControl(item, inspection, locked) {
   }
   if (item.plain) {
     const value = inspection.numericValues?.[item.key] || '';
+    if (item.referenceFrom) {
+      const reference = resolveReference(inspection, item.key);
+      const missingRef = !reference;
+      return `<div class="dev-row" data-reference-row="${item.key}">
+        <div class="dev-cell">
+          <div class="dev-label">${esc(item.measuredLabel || '实测值')}</div>
+          <div class="dev-input"><input name="num-${item.key}" inputmode="decimal" value="${esc(value)}" placeholder="请输入" ${disabled} /><span>${esc(item.unit || '')}</span></div>
+        </div>
+        <div class="dev-cell">
+          <div class="dev-label">${esc(item.referenceLabel || '设定值')} <span class="dev-lock">只读</span></div>
+          <div class="dev-input readonly"><span class="dev-ref">${missingRef ? '未配置' : esc(reference)}</span>${
+            missingRef ? '' : `<span>${esc(item.unit || '')}</span>`
+          }</div>
+        </div>
+      </div>`;
+    }
     return `<label>${esc(item.item)}（${esc(item.unit || '')}）<input name="num-${item.key}" inputmode="decimal" value="${esc(value)}" ${disabled} /></label>`;
   }
   if (item.numeric) {

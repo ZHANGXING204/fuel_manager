@@ -47,6 +47,17 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+/** 需要从设备配置取设定值的检查项：偏差项，以及像主机转速这样只记录、不自动比较的项。 */
+const REFERENCE_SOURCES = [
+  ...Object.entries(DEVIATION_SPECS).map(([key, spec]) => ({
+    key,
+    referenceFrom: spec.referenceFrom,
+  })),
+  ...EQUIPMENT_CHECK_ITEMS
+    .filter((item) => item.plain && item.referenceFrom)
+    .map((item) => ({ key: item.key, referenceFrom: item.referenceFrom })),
+];
+
 /** 设备分组顺序 */
 const EQUIPMENT_ORDER = [
   '燃油舱',
@@ -191,11 +202,11 @@ export default function StepsScreen() {
     const source = current.inspections?.[nodeName];
     const nextReference: Record<string, string> = { ...(source?.referenceValues ?? {}) };
     let changed = false;
-    for (const [key, spec] of Object.entries(DEVIATION_SPECS)) {
-      if (!spec.referenceFrom) continue;
+    for (const { key, referenceFrom } of REFERENCE_SOURCES) {
+      if (!referenceFrom) continue;
       // 三通阀只在第一个节点出现，其余节点不写它的参考值。
       if (key === 'a20' && currentIdx !== 0) continue;
-      const setpoint = (equipment.find((item) => item.id === spec.referenceFrom)?.setpoint ?? '').trim();
+      const setpoint = (equipment.find((item) => item.id === referenceFrom)?.setpoint ?? '').trim();
       if ((nextReference[key] ?? '') === setpoint) continue;
       if (setpoint) nextReference[key] = setpoint;
       else delete nextReference[key];
@@ -321,12 +332,11 @@ export default function StepsScreen() {
       ...merged.referenceValues,
       ...(patch.referenceValues ?? {}),
     };
-    for (const key of Object.keys(DEVIATION_SPECS)) {
+    for (const { key, referenceFrom } of REFERENCE_SOURCES) {
       const stored = (merged.referenceValues[key] ?? '').trim();
       if (stored) continue;
-      const fromEquipment = DEVIATION_SPECS[key].referenceFrom;
-      if (!fromEquipment) continue;
-      const setpoint = equipment.find((item) => item.id === fromEquipment)?.setpoint ?? '';
+      if (!referenceFrom) continue;
+      const setpoint = equipment.find((item) => item.id === referenceFrom)?.setpoint ?? '';
       if (setpoint.trim()) merged.referenceValues[key] = setpoint.trim();
     }
     // 偏差项（a3 出口温度、a20 三通阀温度等）由公式定结论，
@@ -492,7 +502,7 @@ export default function StepsScreen() {
   const referenceValueOf = (key: string): string => {
     const stored = (inspection?.referenceValues?.[key] ?? '').trim();
     if (readOnly) return stored;
-    const fromEquipment = DEVIATION_SPECS[key]?.referenceFrom;
+    const fromEquipment = REFERENCE_SOURCES.find((source) => source.key === key)?.referenceFrom;
     if (!fromEquipment) return stored;
     // 现场检查一律以设备配置为准，配置被清空就应显示未配置，
     // 不能回退到旧快照，否则会让人以为阈值还在。
@@ -1071,8 +1081,13 @@ export default function StepsScreen() {
   function renderPlainNumeric(item: EquipmentCheckItem) {
     const value = inspection?.numericValues?.[item.key] ?? '';
     const red = emptyRed(item.key, value.trim() === '');
-    return (
-      <View className="flex-row items-stretch">
+    const measuredCell = (
+      <View className="flex-1">
+        {item.referenceFrom ? (
+          <Text className="text-text-muted text-xs mb-1">
+            {item.measuredLabel ?? '实测值'}
+          </Text>
+        ) : null}
         <View className={`flex-1 flex-row items-stretch border rounded-sm overflow-hidden ${
           red ? 'border-error' : 'border-border'
         }`}>
@@ -1092,6 +1107,43 @@ export default function StepsScreen() {
               <Text className="text-text-secondary text-sm">{item.unit}</Text>
             </View>
           )}
+        </View>
+      </View>
+    );
+    if (!item.referenceFrom) {
+      return <View className="flex-row items-stretch">{measuredCell}</View>;
+    }
+    const reference = referenceValueOf(item.key);
+    const missingReference = reference.trim() === '';
+    return (
+      <View className="flex-row gap-2">
+        {measuredCell}
+        <View className="flex-1">
+          <View className="flex-row items-center mb-1">
+            <Text className="text-text-muted text-xs flex-1" numberOfLines={1}>
+              {item.referenceLabel ?? '设定值'}
+            </Text>
+            <Ionicons name="lock-closed" size={10} color={Colors.textMuted} />
+          </View>
+          <View
+            className={`flex-row items-stretch border rounded-sm overflow-hidden ${
+              missingReference ? 'border-warning bg-amber-muted' : 'border-border bg-surface-light'
+            }`}
+          >
+            <View className="flex-1 h-[50px] px-3 justify-center">
+              <Text
+                className="text-text"
+                style={{ fontFamily: Fonts.display, fontSize: 18 }}
+              >
+                {missingReference ? '未配置' : reference}
+              </Text>
+            </View>
+            {item.unit && !missingReference && (
+              <View className="px-2 items-center justify-center bg-surface border-l border-border min-w-[48px]">
+                <Text className="text-text-secondary text-sm">{item.unit}</Text>
+              </View>
+            )}
+          </View>
         </View>
       </View>
     );
