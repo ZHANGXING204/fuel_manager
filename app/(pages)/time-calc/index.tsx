@@ -216,6 +216,22 @@ export default function TimeCalcScreen() {
       });
       return;
     }
+    if (!(nums.S_ls >= 0 && nums.S_ls <= S_LIMIT)) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      showDialog({
+        title: '硫含量不符合要求',
+        message: `新低硫油硫含量必须在 0 到 ${S_LIMIT}% 之间（含 ${S_LIMIT}%），当前填的是 ${values.S_ls || 0}%。`,
+      });
+      return;
+    }
+    if (!(nums.S_hs > nums.S_ls)) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      showDialog({
+        title: '硫含量填反了',
+        message: `原高硫油硫含量（${values.S_hs || 0}%）应高于新低硫油（${values.S_ls || 0}%）。`,
+      });
+      return;
+    }
     if (!isFinite(computedT) || computedT <= 0) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       showDialog({
@@ -225,9 +241,11 @@ export default function TimeCalcScreen() {
             <Text className="text-text text-sm leading-6">
               S
               <Text style={{ fontFamily: Fonts.mono, fontSize: 13 }}>hs</Text>{' '}
-              需大于 {S_LIMIT}%；S
+              需大于 S
+              <Text style={{ fontFamily: Fonts.mono, fontSize: 13 }}>ls</Text>；
+              S
               <Text style={{ fontFamily: Fonts.mono, fontSize: 13 }}>ls</Text>{' '}
-              需小于 {S_LIMIT}%。
+              可为 {S_LIMIT}%。
             </Text>
           </View>
         ),

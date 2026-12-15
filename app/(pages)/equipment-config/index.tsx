@@ -122,18 +122,49 @@ export default function EquipmentConfigScreen() {
             ) : null}
             {expanded ? (
               <>
-                <Field
-                  label="型号/规格"
-                  value={row.spec}
-                  editing={editing}
-                  onChange={(spec) => update(row.id, { spec })}
-                />
-                <Field
-                  label={setpointLabel}
-                  value={row.setpoint}
-                  editing={editing}
-                  onChange={(setpoint) => update(row.id, { setpoint })}
-                />
+                {row.id === 'sensor' ? (
+                  <View className="flex-row gap-2">
+                    <View className="flex-1">
+                      <Field
+                        label="温度设定值（℃）"
+                        value={row.temperatureSetpoint ?? ''}
+                        editing={editing}
+                        onChange={(temperatureSetpoint) => update(row.id, { temperatureSetpoint })}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Field
+                        label="压力设定值（MPa）"
+                        value={row.pressureSetpoint ?? ''}
+                        editing={editing}
+                        onChange={(pressureSetpoint) => update(row.id, { pressureSetpoint })}
+                      />
+                    </View>
+                    <View className="flex-1">
+                      <Field
+                        label="黏度设定值（cSt）"
+                        value={row.viscositySetpoint ?? ''}
+                        editing={editing}
+                        onChange={(viscositySetpoint) => update(row.id, { viscositySetpoint })}
+                      />
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <Field
+                      label="型号/规格"
+                      value={row.spec}
+                      editing={editing}
+                      onChange={(spec) => update(row.id, { spec })}
+                    />
+                    <Field
+                      label={setpointLabel}
+                      value={row.setpoint}
+                      editing={editing}
+                      onChange={(setpoint) => update(row.id, { setpoint })}
+                    />
+                  </>
+                )}
                 <Field
                   label="最近检修时间"
                   value={row.lastService}

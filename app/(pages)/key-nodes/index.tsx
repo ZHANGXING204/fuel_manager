@@ -2,6 +2,7 @@ import { useDialog } from '@/components/DialogProvider';
 import PageHeader from '@/components/PageHeader';
 import PressableScale from '@/components/PressableScale';
 import { canAccessSetupStage } from '@/lib/changeover-progress';
+import { formatTime } from '@/lib/data';
 import { getHistoryById } from '@/lib/history';
 import { loadSession, saveSession } from '@/lib/storage';
 import { Colors, Fonts } from '@/lib/theme';
@@ -20,7 +21,7 @@ const MAX_NODES = 12;
 /** 时间步长（小时） */
 const TIME_STEP = 0.5;
 /** 时间上限（小时） */
-const TIME_MAX = 24;
+const TIME_MAX = 72;
 
 /** 前 3 个节点的固定名称 */
 const FIRST_NAMES = ['换油前', '换油中', '换油后'];
@@ -37,16 +38,49 @@ function buildNames(count: number): string[] {
   return names;
 }
 
-function buildDefaultTimes(count: number, theoryT: number): number[] {
-  const end = Number.isFinite(theoryT) && theoryT > 0 ? theoryT : 6;
-  return Array.from({ length: count }, (_, i) =>
-    count === 1 ? end : Math.min((end * i) / (count - 1), TIME_MAX),
-  );
+function formatHours(h: number): string {
+  const rounded = Math.round(h * 100) / 100;
+  return Number.isInteger(rounded) ? `${rounded}.0` : `${rounded}`;
 }
 
-function formatHours(h: number): string {
-  const rounded = Math.round(h * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded}.0` : `${rounded}`;
+function roundHours(h: number): number {
+  return Math.round(h * 100) / 100;
+}
+
+/**
+ * 前 3 个节点录入的是“持续时长”，存储和排期时换算成累计时间点：
+ * 换油前 = d0，换油中 = d0 + d1，换油后 = d0 + d1 + d2。
+ * 进江节点直接录入累计时间点。
+ */
+function displayFromStoredTimes(times: number[]): number[] {
+  const t0 = times[0] ?? 0;
+  const t1 = times[1] ?? 0;
+  const t2 = times[2] ?? 0;
+  return [
+    t0,
+    Math.max(0, t1 - t0),
+    Math.max(0, t2 - t1),
+    ...times.slice(3),
+  ];
+}
+
+function storedTimesFromDisplay(values: number[]): number[] {
+  const d0 = values[0] ?? 0;
+  const d1 = values[1] ?? 0;
+  const d2 = values[2] ?? 0;
+  return [
+    roundHours(d0),
+    roundHours(d0 + d1),
+    roundHours(d0 + d1 + d2),
+    ...values.slice(3),
+  ];
+}
+
+function buildDefaultDisplayTimes(count: number, theoryT: number): number[] {
+  const total = Number.isFinite(theoryT) && theoryT > 0 ? roundHours(theoryT) : 6;
+  const half = roundHours(total / 2);
+  const rest = roundHours(total - half);
+  return [0, half, rest, ...Array.from({ length: Math.max(0, count - 3) }, () => 0)];
 }
 
 /**
@@ -56,8 +90,8 @@ function formatHours(h: number): string {
  * - 节点数量通过数字上下选择调整，最低 6 个，最多 12 个
  * - 前 3 个节点固定命名为换油前 / 换油中 / 换油后，
  *   后续节点命名为进江安全节点 1、2、……
- * - 每个节点可独立调整发生时间（步长 0.5 小时），
- *   并保证前一节点时间不晚于后一节点时间
+ * - 前 3 项填写持续时长，建议换油时间 = 三项时长之和；
+ *   后续进江节点填写从换油开始起的节点时间，默认 0
  */
 export default function KeyNodesScreen() {
   const { showDialog } = useDialog();
@@ -68,7 +102,7 @@ export default function KeyNodesScreen() {
   const [times, setTimes] = useState<number[]>([]);
   const [timeInputs, setTimeInputs] = useState<string[]>([]);
 
-  // 加载会话，取理论换油时间初始化节点时间
+  // 加载会话：前 3 项显示为持续时长，进江节点显示为累计节点时间。
   useEffect(() => {
     (async () => {
       const session = historyId
@@ -90,11 +124,12 @@ export default function KeyNodesScreen() {
       const t = session?.formulaParams?.T ?? 0;
       if (session?.keyNodes) {
         setCount(session.keyNodes.count);
-        setTimes([...session.keyNodes.times]);
-        setTimeInputs(session.keyNodes.times.map(formatHours));
+        const display = displayFromStoredTimes(session.keyNodes.times);
+        setTimes(display);
+        setTimeInputs(display.map(formatHours));
       } else {
         setCount(MIN_NODES);
-        const defaults = buildDefaultTimes(MIN_NODES, t);
+        const defaults = buildDefaultDisplayTimes(MIN_NODES, t);
         setTimes(defaults);
         setTimeInputs(defaults.map(formatHours));
       }
@@ -102,23 +137,20 @@ export default function KeyNodesScreen() {
   }, [historyId, readonly, showDialog]);
 
   const names = buildNames(count);
-  const timeOrdered = times.every(
-    (t, i) => i === 0 || times[i - 1] <= t,
+  const timesValid = times.length === count
+    && times.every((value) => Number.isFinite(value) && value >= 0 && value <= TIME_MAX);
+  const suggestedTime = roundHours(
+    (times[0] ?? 0) + (times[1] ?? 0) + (times[2] ?? 0),
   );
 
-  // 调整第 idx 个节点时间，并夹紧到 [prev, next] 区间保证单调不减
+  // 调整第 idx 个值；前 3 项是持续时长，后面是累计时间点。
   const adjustTime = (idx: number, delta: number) => {
     if (readonly) return;
     Haptics.selectionAsync();
     setTimes((prev) => {
       const next = [...prev];
-      const prevTime = idx > 0 ? next[idx - 1] : 0;
-      const nextTime = idx < next.length - 1 ? next[idx + 1] : TIME_MAX;
-      const currentTime = Number.isFinite(next[idx]) ? next[idx] : prevTime;
-      const clamped = Math.min(
-        Math.max(prevTime, Math.round((currentTime + delta) * 10) / 10),
-        nextTime,
-      );
+      const currentTime = Number.isFinite(next[idx]) ? next[idx] : 0;
+      const clamped = Math.min(Math.max(0, roundHours(currentTime + delta)), TIME_MAX);
       next[idx] = clamped;
       setTimeInputs((prevInputs) => {
         const nextInputs = [...prevInputs];
@@ -157,13 +189,10 @@ export default function KeyNodesScreen() {
     const entered = Number(timeInputs[idx]);
     setTimes((prev) => {
       const next = [...prev];
-      const prevTime = idx > 0 && Number.isFinite(next[idx - 1]) ? next[idx - 1] : 0;
-      const nextTime = idx < next.length - 1 && Number.isFinite(next[idx + 1])
-        ? next[idx + 1]
-        : TIME_MAX;
+      const fallback = Number.isFinite(next[idx]) ? next[idx] : 0;
       const committed = Number.isFinite(entered)
-        ? Math.min(Math.max(prevTime, entered), Math.min(nextTime, TIME_MAX))
-        : prevTime;
+        ? Math.min(Math.max(roundHours(entered), 0), TIME_MAX)
+        : fallback;
       next[idx] = committed;
       setTimeInputs((prevInputs) => {
         const nextInputs = [...prevInputs];
@@ -174,14 +203,14 @@ export default function KeyNodesScreen() {
     });
   };
 
-  // 增加节点：新节点时间继承最后一个节点的时间
+  // 增加节点：进江节点默认 0，由船员按计划填写。
   const increaseCount = () => {
     if (readonly) return;
     if (count >= MAX_NODES) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setCount((c) => c + 1);
-    setTimes((prev) => [...prev, prev[prev.length - 1]]);
-    setTimeInputs((prev) => [...prev, prev[prev.length - 1] ?? '0.0']);
+    setTimes((prev) => [...prev, 0]);
+    setTimeInputs((prev) => [...prev, '0.0']);
   };
 
   // 减少节点：移除最后一个节点
@@ -196,19 +225,27 @@ export default function KeyNodesScreen() {
 
   const handleContinue = async () => {
     if (readonly) return;
-    if (count < MIN_NODES || !timeOrdered) return;
+    if (count < MIN_NODES || !timesValid) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     const session = await loadSession();
     if (!session) {
       router.replace('/time-calc');
       return;
     }
+    const display = times.slice(0, count);
     const keyNodes: KeyNodeConfig = {
       count,
       names: buildNames(count),
-      times: [...times],
+      times: storedTimesFromDisplay(display),
     };
-    await saveSession({ ...session, keyNodes });
+    const phaseTotal = roundHours(
+      (display[0] ?? 0) + (display[1] ?? 0) + (display[2] ?? 0),
+    );
+    await saveSession({
+      ...session,
+      keyNodes,
+      formulaParams: { ...session.formulaParams, T: phaseTotal },
+    });
     if (editMode) {
       router.back();
     } else {
@@ -234,10 +271,22 @@ export default function KeyNodesScreen() {
             {readonly ? '历史关键节点设置' : '关键节点设置'}
           </Text>
           <Text className="text-text-secondary text-sm mt-1 leading-5">
-            {readonly ? '查看本次换油记录的关键时间节点。' : '设置换油过程中的关键时间节点，节点时间需依次递增。'}
+            {readonly
+              ? '查看本次换油记录的关键时间节点。'
+              : '前 3 项填写换油前/换油中/换油后的持续时长，进江节点填写从换油开始起的节点时间。'}
           </Text>
         </View>
         <View className="border-t border-border-strong mb-6" />
+
+        <View className="mb-5 rounded-sm border border-border bg-surface px-4 py-3">
+          <Text className="text-text-secondary text-xs">建议换油时间</Text>
+          <Text className="text-text font-display text-lg mt-1">
+            {formatTime(suggestedTime)}
+          </Text>
+          <Text className="text-text-muted text-xs mt-1 leading-5">
+            换油前 + 换油中 + 换油后 = {formatHours(times[0] ?? 0)} + {formatHours(times[1] ?? 0)} + {formatHours(times[2] ?? 0)} 小时
+          </Text>
+        </View>
 
         {/* 节点数量 */}
         <View className="flex-row items-center justify-between py-3 px-4 rounded-sm border border-border bg-input-bg mb-6 min-h-[58px]">
@@ -259,7 +308,7 @@ export default function KeyNodesScreen() {
 
         {/* 节点列表 */}
         <Text className="text-text-secondary text-sm leading-5 mb-2">
-           {readonly ? '节点时间单位为小时（h）。' : '节点时间单位为小时（h），右侧数值可直接编辑，也可使用 - / + 调整。'}
+           {readonly ? '前 3 项为持续时长，后续为节点时间，单位均为小时（h）。' : '前 3 项为持续时长；进江节点时间为从换油开始起的累计小时，默认 0。'}
         </Text>
         <View className="gap-2">
           {names.map((name, idx) => (
@@ -275,6 +324,9 @@ export default function KeyNodesScreen() {
                     </Text>
                   </View>
                   <Text className="text-text text-sm font-semibold">{name}</Text>
+                  <Text className="text-text-muted text-[10px] ml-2">
+                    {idx < 3 ? '持续时长' : '节点时间'}
+                  </Text>
                   </View>
                 </View>
               <Stepper
@@ -286,8 +338,8 @@ export default function KeyNodesScreen() {
                 onBlur={() => commitTimeInput(idx)}
                 onDecrease={() => adjustTime(idx, -TIME_STEP)}
                 onIncrease={() => adjustTime(idx, TIME_STEP)}
-                decreaseDisabled={readonly || (idx === 0 ? (times[idx] ?? 0) <= 0 : (times[idx] ?? 0) <= (times[idx - 1] ?? 0))}
-                increaseDisabled={readonly || (idx === times.length - 1 ? (times[idx] ?? 0) >= TIME_MAX : (times[idx] ?? 0) >= (times[idx + 1] ?? 0))}
+                decreaseDisabled={readonly || (times[idx] ?? 0) <= 0}
+                increaseDisabled={readonly || (times[idx] ?? 0) >= TIME_MAX}
               />
             </View>
           ))}
@@ -315,11 +367,11 @@ export default function KeyNodesScreen() {
           </Pressable>
         )}
 
-        {!timeOrdered && (
+        {!timesValid && (
           <View className="flex-row items-center gap-2 mt-4">
             <Ionicons name="alert-circle" size={16} color={Colors.error} />
             <Text className="text-error text-sm">
-              节点时间需依次递增，请检查设置。
+              每个时长/节点时间都必须是不小于 0 且不超过 {TIME_MAX} 的小时数。
             </Text>
           </View>
         )}
@@ -329,14 +381,14 @@ export default function KeyNodesScreen() {
       {!readonly && <View className="px-4 pt-3 pb-2 border-t border-hairline bg-background">
         <PressableScale
           className={`flex-row items-center justify-center gap-2 h-[56px] rounded-md ${
-            timeOrdered ? 'bg-accent' : 'bg-surface-light'
+            timesValid ? 'bg-accent' : 'bg-surface-light'
           }`}
           onPress={handleContinue}
-          disabled={!timeOrdered}
+          disabled={!timesValid}
         >
           <Text
             className={`font-display text-lg ${
-              timeOrdered ? 'text-on-accent' : 'text-text-muted'
+              timesValid ? 'text-on-accent' : 'text-text-muted'
             }`}
           >
             {editMode ? '保存' : '继续'}
@@ -344,7 +396,7 @@ export default function KeyNodesScreen() {
           <Ionicons
             name={editMode ? 'checkmark' : 'arrow-forward'}
             size={18}
-            color={timeOrdered ? Colors.onAccent : Colors.textMuted}
+            color={timesValid ? Colors.onAccent : Colors.textMuted}
           />
         </PressableScale>
       </View>}

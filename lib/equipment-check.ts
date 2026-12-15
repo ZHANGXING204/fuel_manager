@@ -37,6 +37,8 @@ export interface EquipmentCheckItem {
   unit?: string;
   /** 录入提示备注 */
   note?: string;
+  /** 仅记录数值，不做正常/偏离判断 */
+  plain?: boolean;
   /**
    * 需要与正常值比较偏差（文档里带 ±% 的项）。
    * 填了参考值时按公式自动判定，没填参考值时才退回人工选择。
@@ -139,7 +141,7 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     equipment: '高压泵',
     item: '是否故障',
     inputType: 'choice',
-    options: ['正常', '漏油', '气穴'],
+    options: ['正常', '异常'],
   },
   {
     key: 'a7',
@@ -154,15 +156,14 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
     item: '转速',
     inputType: 'numeric',
     unit: 'r/min',
-    deviation: true,
-    note: '偏离 ±5%',
+    plain: true,
   },
   {
     key: 'a9',
     equipment: '主机',
-    item: '负荷（下降 10%）',
+    item: '负荷（浮动5%为异常）',
     inputType: 'choice',
-    options: ['正常', '下降'],
+    options: ['正常', '异常'],
   },
   {
     key: 'a19',
@@ -173,8 +174,8 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
   },
 ];
 
-/** 数值录入类检查项（需同时录入数值并判断是否偏离正常值） */
-export const NUMERIC_KEYS = ['a3', 'a10', 'a11', 'a12'] as const;
+/** 数值录入类检查项（含偏差项、只记录项） */
+export const NUMERIC_KEYS = ['a3', 'a8', 'a10', 'a11', 'a12'] as const;
 
 /**
  * 需要与「正常值」比较才能判定的项。
@@ -208,13 +209,6 @@ export const DEVIATION_SPECS: Record<string, DeviationSpec> = {
     unit: '℃',
     measuredLabel: '操作温度',
     referenceLabel: '合适操作温度 SW_T1',
-  },
-  a8: {
-    tolerancePercent: 5,
-    referenceFrom: 'engine-speed',
-    unit: 'r/min',
-    measuredLabel: '实际转速',
-    referenceLabel: '正常营运转速',
   },
   // 供应泵、循环泵、加热器：文档只写「偏离正常值 a15/a16/a18=-0.1」，
   // 未给出具体百分比。这里沿用文档对温度和压力类项通用的 ±10%，
@@ -307,10 +301,9 @@ export function isFirstStage(names: string[] | undefined, nodeName: string): boo
   return names[0] === nodeName;
 }
 
-/** 偏差项对应的布尔标志语义：a3/a8 表示“偏离”，a20 表示“温度合适”。 */
+/** 偏差项对应的布尔标志语义：a3 等表示“偏离”，a20 表示“温度合适”。 */
 const DEVIATION_FLAG_SEMANTICS: Record<string, 'deviated' | 'acceptable'> = {
   a3: 'deviated',
-  a8: 'deviated',
   a20: 'acceptable',
   // 供应泵 / 循环泵 / 加热器：true 表示偏离
   a10: 'deviated',
@@ -335,7 +328,7 @@ export function applyDerivedFlags(inspection: EquipmentInspection): EquipmentIns
       inspection.referenceValues?.[key],
     );
     if (!result) continue;
-    // a3 / a8 的 true 表示「偏离」；a20 的 true 表示「温度合适」。
+    // a3 等的 true 表示「偏离」；a20 的 true 表示「温度合适」。
     const flag = semantics === 'deviated' ? result.deviated : !result.deviated;
     (next as unknown as Record<string, boolean>)[key] = flag;
     // 人工选项的文字同步成公式结论，记录表里不会出现自相矛盾的写法。
@@ -383,7 +376,7 @@ const RISK_FACTOR_META: Record<
   a6: { equipment: '高压泵', title: '高压泵运行异常' },
   a7: { equipment: '主机', title: '排气温度异常' },
   a8: { equipment: '主机', title: '转速偏离 ±5%' },
-  a9: { equipment: '主机', title: '负荷下降 10%' },
+  a9: { equipment: '主机', title: '负荷异常' },
   a10: { equipment: '供应泵', title: '压力偏离正常值' },
   a11: { equipment: '循环泵', title: '压力偏离正常值' },
   a12: { equipment: '加热器', title: '温度或黏度偏离正常值' },
@@ -404,7 +397,7 @@ export const HANDLING_ADVICE: Record<string, string> = {
   a6: '核实主机入口温度和黏度，按主机厂规定调整；无法恢复时降负荷或按说明书处理。',
   a7: '比较各缸排气温度，检查燃油温度、黏度、压力和滤器压差，必要时降负荷。',
   a8: '暂停继续转换燃油，检查液位、泵、压力和阀门，并与驾驶台协调降负荷。',
-  a9: '核实负荷是否真实下降，检查供油、滤器和高压油泵；持续下降时报告船长。',
+  a9: '核实主机负荷是否异常波动，检查供油、滤器和高压油泵；持续异常时报告船长。',
   a10: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。',
   a11: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。',
   a12: '按偏离的是温度还是黏度，调整加热或温控；自动失灵时改为手动。',
@@ -475,7 +468,7 @@ export function getCurrentRiskFactors(
       key: key as keyof EquipmentInspection,
       ...meta,
       detail,
-      advice: HANDLING_ADVICE[key] ?? '',
+      advice: (HANDLING_ADVICE[key] ?? '').replace(/[；;]/g, '\n'),
     };
   });
 }
@@ -621,9 +614,10 @@ export function isInspectionComplete(
   const numericKeys: string[] = [];
   // 与正常值比较的项：只要求填实测值，是否偏离由公式算。
   const deviationKeys: string[] = [
-    'a3', 'a8', 'a10', 'a11', 'a12',
+    'a3', 'a10', 'a11', 'a12',
     ...(stageOne ? ['a20'] : []),
   ];
+  const plainNumericKeys = ['a8'];
   // 单选项必须由用户显式作答，不能使用风险计算的布尔默认值代替。
   const choicesOk = choiceKeys.every(
     (k) => (inspection.choiceValues[k] ?? '').trim() !== '',
@@ -636,15 +630,23 @@ export function isInspectionComplete(
   const deviationsOk = deviationKeys.every(
     (k) => (inspection.numericValues[k] ?? '').trim() !== '',
   );
-  return choicesOk && numericsOk && deviationsOk && bdnFilled;
+  const plainNumericsOk = plainNumericKeys.every(
+    (k) => (inspection.numericValues[k] ?? '').trim() !== '',
+  );
+  return choicesOk && numericsOk && deviationsOk && plainNumericsOk && bdnFilled;
+}
+
+/** 多选数据来源中只要包含“缺失”，就仍按缺失数据处理。 */
+export function hasMissingDataSource(value: DataSource | DataSource[] | undefined): boolean {
+  return Array.isArray(value) ? value.includes('缺失') : value === '缺失';
 }
 
 /** 缺失数据不得按正常处理，低风险升为中风险。上一节点故障已由 b2 计入 R。 */
 export function adjustRank(
   rank: RiskRank,
-  input: { dataSource?: DataSource } | undefined,
+  input: { dataSource?: DataSource | DataSource[] } | undefined,
 ): RiskRank {
-  if (input?.dataSource === '缺失' && rank === 'low') return 'medium';
+  if (hasMissingDataSource(input?.dataSource) && rank === 'low') return 'medium';
   return rank;
 }
 
@@ -792,15 +794,21 @@ export function assessNodeRisk(
   const { score } = evaluateInspection(inspection, stageOne, previousFault, b1Satisfied);
   const factors = getCurrentRiskFactors(inspection, stageOne, b1Satisfied);
   const dataSource = session.stageRecords?.[nodeName]?.dataSource;
+  const missingData = hasMissingDataSource(dataSource);
   const rank = adjustRank(rankFromR(score), { dataSource });
   const hazardParts: string[] = [];
-  if (dataSource === '缺失') hazardParts.push('本阶段数据缺失，不能按正常处理');
+  if (missingData) hazardParts.push('本阶段数据缺失，不能按正常处理');
   if (previousFault === '未解决') hazardParts.push('上一节点的故障仍未消除');
   hazardParts.push(...factors.map((factor) => factor.title));
-  const measures = [...new Set(factors.map((factor) => factor.advice).filter(Boolean))];
+  const measures = [...new Set(
+    factors
+      .map((factor) => factor.advice)
+      .filter(Boolean)
+      .flatMap((advice) => advice.split(/[；;\n]/).map((line) => line.trim()).filter(Boolean)),
+  )];
   let measure = '继续按计划监视。';
-  if (measures.length > 0) measure = measures.join('；');
-  else if (dataSource === '缺失') measure = '补齐本阶段数据后重新评估。';
+  if (measures.length > 0) measure = measures.join('\n');
+  else if (missingData) measure = '补齐本阶段数据后重新评估。';
   return {
     score,
     rank,

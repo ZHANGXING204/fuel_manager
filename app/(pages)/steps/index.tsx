@@ -78,6 +78,12 @@ export default function StepsScreen() {
   const [equipment, setEquipment] = useState<EquipmentRecord[]>([]);
   // 当前时间放在 state 里，由定时器更新，避免在渲染过程中调用 Date.now()。
   const [now, setNow] = useState(0);
+  // 用户点过的输入框即使在空白状态也不再标红（提交时仍由完整度校验拦截）。
+  const [touchedState, setTouchedState] = useState<{ index: number; keys: Set<string> }>({
+    index: currentIdx,
+    keys: new Set(),
+  });
+  const touchedKeys = touchedState.index === currentIdx ? touchedState.keys : new Set<string>();
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionRef = useRef<Session | null>(null);
   const handleExitRef = useRef<() => void>(() => {});
@@ -323,7 +329,7 @@ export default function StepsScreen() {
       const setpoint = equipment.find((item) => item.id === fromEquipment)?.setpoint ?? '';
       if (setpoint.trim()) merged.referenceValues[key] = setpoint.trim();
     }
-    // 偏差项（a3 出口温度、a20 三通阀温度、a8 转速）由公式定结论，
+    // 偏差项（a3 出口温度、a20 三通阀温度等）由公式定结论，
     // 不依赖船员手点“正常/偏离”。
     const updated: Session = {
       ...current,
@@ -585,7 +591,7 @@ export default function StepsScreen() {
    * 这里不改进 isInspectionComplete，避免历史记录被判成未完成。
    */
   const unresolvedDeviations = ([
-    'a3', 'a8', 'a10', 'a11', 'a12',
+    'a3', 'a10', 'a11', 'a12',
     ...(currentIdx === 0 ? ['a20'] : []),
   ] as string[])
     .filter(
@@ -762,10 +768,29 @@ export default function StepsScreen() {
     if (item.deviation) {
       return renderDeviation(item);
     }
+    if (item.plain) {
+      return renderPlainNumeric(item);
+    }
     if (item.inputType === 'numeric') {
       return renderNumeric(item);
     }
     return renderChoice(item);
+  }
+
+  function markTouched(key: string) {
+    setTouchedState((previous) => {
+      const base = previous.index === currentIdx ? previous.keys : new Set<string>();
+      if (base.has(key)) {
+        return previous.index === currentIdx ? previous : { index: currentIdx, keys: base };
+      }
+      const next = new Set(base);
+      next.add(key);
+      return { index: currentIdx, keys: next };
+    });
+  }
+
+  function emptyRed(key: string, empty: boolean): boolean {
+    return !readOnly && !submitted && empty && !touchedKeys.has(key);
   }
 
   /**
@@ -778,19 +803,23 @@ export default function StepsScreen() {
     const reference = referenceValueOf(item.key);
     const result: DeviationResult | null = computeDeviation(item.key, measured, reference);
     const missingReference = reference.trim() === '';
+    const red = emptyRed(item.key, measured.trim() === '');
 
     return (
       <View>
         <View className="flex-row gap-2">
           <View className="flex-1">
             <Text className="text-text-muted text-xs mb-1">{spec?.measuredLabel ?? '实测值'}</Text>
-            <View className="flex-row items-stretch border border-border rounded-sm overflow-hidden">
+            <View className={`flex-row items-stretch border rounded-sm overflow-hidden ${
+              red ? 'border-error' : 'border-border'
+            }`}>
               <TextInput
                 className="flex-1 h-[50px] bg-input-bg px-3 text-text"
                 style={{ fontFamily: Fonts.display, fontSize: 18 }}
                 value={measured}
                 onChangeText={(t) => handleNumericChange(item.key, t)}
                 editable={!readOnly && !submitted}
+                onFocus={() => markTouched(item.key)}
                 keyboardType="decimal-pad"
                 placeholder="请输入"
                 placeholderTextColor={Colors.textMuted}
@@ -874,6 +903,7 @@ export default function StepsScreen() {
   }
 
   function renderBdnPhoto() {
+    const red = emptyRed('b1', !bdnFilled);
     return (
       <View>
         <View className="flex-row items-center gap-3">
@@ -919,8 +949,13 @@ export default function StepsScreen() {
             </View>
           ) : (
             <PressableScale
-              className="flex-row items-center justify-center gap-2 h-[52px] flex-1 rounded-sm border border-border-strong bg-input-bg"
-              onPress={handleTakeBdnPhoto}
+              className={`flex-row items-center justify-center gap-2 h-[52px] flex-1 rounded-sm border bg-input-bg ${
+                red ? 'border-error' : 'border-border-strong'
+              }`}
+              onPress={() => {
+                markTouched('b1');
+                void handleTakeBdnPhoto();
+              }}
               disabled={bdnScanning}
             >
               {bdnScanning ? (
@@ -939,8 +974,11 @@ export default function StepsScreen() {
 
   function renderChoice(item: EquipmentCheckItem) {
     const current = choiceValueOf(item);
+    const red = emptyRed(item.key, current === undefined);
     return (
-      <View className="gap-2">
+      <View className={`gap-2 rounded-sm border ${
+        red ? 'border-error p-2' : 'border-transparent'
+      }`}>
         {item.options?.map((opt) => {
           const active = current === opt;
           return (
@@ -974,15 +1012,19 @@ export default function StepsScreen() {
   function renderNumeric(item: EquipmentCheckItem) {
     const value = inspection?.numericValues?.[item.key] ?? '';
     const deviationChoice = inspection?.choiceValues?.[item.key];
+    const red = emptyRed(item.key, value.trim() === '');
     return (
       <View>
-        <View className="flex-row items-stretch border border-border rounded-sm overflow-hidden">
+        <View className={`flex-row items-stretch border rounded-sm overflow-hidden ${
+          red ? 'border-error' : 'border-border'
+        }`}>
           <TextInput
             className="flex-1 h-[50px] bg-input-bg px-4 text-text"
             style={{ fontFamily: Fonts.display, fontSize: 18 }}
             value={value}
             onChangeText={(t) => handleNumericChange(item.key, t)}
             editable={!readOnly && !submitted}
+            onFocus={() => markTouched(item.key)}
             keyboardType="decimal-pad"
             placeholder="请输入"
             placeholderTextColor={Colors.textMuted}
@@ -1021,6 +1063,35 @@ export default function StepsScreen() {
               </Pressable>
             );
           })}
+        </View>
+      </View>
+    );
+  }
+
+  function renderPlainNumeric(item: EquipmentCheckItem) {
+    const value = inspection?.numericValues?.[item.key] ?? '';
+    const red = emptyRed(item.key, value.trim() === '');
+    return (
+      <View className="flex-row items-stretch">
+        <View className={`flex-1 flex-row items-stretch border rounded-sm overflow-hidden ${
+          red ? 'border-error' : 'border-border'
+        }`}>
+          <TextInput
+            className="flex-1 h-[50px] bg-input-bg px-4 text-text"
+            style={{ fontFamily: Fonts.display, fontSize: 18 }}
+            value={value}
+            onChangeText={(t) => handleNumericChange(item.key, t)}
+            editable={!readOnly && !submitted}
+            onFocus={() => markTouched(item.key)}
+            keyboardType="decimal-pad"
+            placeholder="请输入"
+            placeholderTextColor={Colors.textMuted}
+          />
+          {item.unit && (
+            <View className="px-3 items-center justify-center bg-surface border-l border-border min-w-[56px]">
+              <Text className="text-text-secondary text-sm">{item.unit}</Text>
+            </View>
+          )}
         </View>
       </View>
     );
@@ -1082,6 +1153,12 @@ function StageSection({
   assessment: NodeRiskAssessment | null;
   onChange: (patch: Partial<StageRecord>) => void;
 }) {
+  const selectedSources = Array.isArray(stage?.dataSource)
+    ? stage.dataSource
+    : stage?.dataSource
+      ? [stage.dataSource]
+      : [];
+  const missingDataSource = selectedSources.includes('缺失');
   return (
     <View className="mb-2">
       <View className="flex-row items-center mb-2">
@@ -1094,11 +1171,11 @@ function StageSection({
       <Text className="text-text text-sm mb-2">数据来源</Text>
       <ChipRow
         options={DATA_SOURCES}
-        value={stage?.dataSource}
+        values={selectedSources}
         locked={locked}
         onChange={(dataSource) => onChange({ dataSource })}
       />
-      {stage?.dataSource === '缺失' ? (
+      {missingDataSource ? (
         <Text className="text-text-muted text-xs mt-2 leading-5">
           缺失数据不能按正常处理。
         </Text>
@@ -1142,26 +1219,30 @@ function StageSection({
 
 function ChipRow<T extends string>({
   options,
-  value,
+  values,
   locked,
   onChange,
 }: {
   options: readonly T[];
-  value: T | undefined;
+  values: readonly T[];
   locked: boolean;
-  onChange: (value: T) => void;
+  onChange: (value: T[]) => void;
 }) {
   return (
     <View className="flex-row flex-wrap gap-2">
       {options.map((option) => {
-        const active = value === option;
+        const active = values.includes(option);
         return (
           <Pressable
             key={option}
             disabled={locked}
             onPress={() => {
               Haptics.selectionAsync();
-              onChange(option);
+              onChange(
+                active
+                  ? values.filter((item) => item !== option)
+                  : [...values, option],
+              );
             }}
             className={`px-3 py-2 rounded-sm border ${
               active ? 'border-accent bg-accent-muted' : 'border-border bg-surface'

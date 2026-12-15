@@ -2,6 +2,7 @@ const KEY = 'fuel-web-showcase-v5';
 const S_LIMIT = 0.1;
 const MIN_NODES = 6;
 const MAX_NODES = 12;
+const NODE_TIME_MAX = 72;
 
 /**
  * [key, 标签, 单位, 选项, 控件类型] 与本地船舶资料页保持一致。
@@ -21,16 +22,17 @@ const VESSEL_FIELDS = [
   ['buildYear', '建造年份', '', null, 'month'],
   ['grossTonnage', '总吨', 'GT'],
   ['deadweight', '载重吨', 't'],
-  ['dimensions', '船长/船宽/型深', 'm'],
+  ['shipLength', '船长', 'm'],
+  ['shipBreadth', '船宽', 'm'],
+  ['shipDepth', '型深', 'm'],
   ['draftBow', '艏吃水', 'm'],
   ['draftStern', '艉吃水', 'm'],
   ['draft', '平均吃水', 'm'],
   ['engineModel', '主机型号'],
-  ['engineForm', '主机形式', '', ['二冲程低速', '四冲程中速', '其他']],
+  ['engineForm', '主机型式', '', ['二冲程低速', '四冲程中速']],
   ['nominalPower', '主机额定功率', 'kW'],
   ['minStableRpm', '当前主机最低稳定转速', 'r/min'],
   ['maxContinuousPower', '当前主机最大持续功率', 'kW'],
-  ['asternResponseTime', '当前正常倒车响应时间', 's'],
   ['fuelSystemStructure', '燃油系统结构', '', ['单管', '双管', '其他']],
   ['changeoverControl', '转换控制方式', '', ['手动', '自动', '半自动']],
   ['remarks', '特殊说明/既往故障'],
@@ -39,7 +41,7 @@ const VESSEL_FIELDS = [
 /** 开始换油前必须填写的字段。 */
 const VESSEL_REQUIRED = [
   'shipName', 'imoNumber', 'shipType', 'buildYear', 'grossTonnage',
-  'deadweight', 'dimensions', 'draftBow', 'draft',
+  'deadweight', 'shipLength', 'shipBreadth', 'shipDepth', 'draftBow', 'draft',
   'engineModel', 'nominalPower', 'minStableRpm', 'maxContinuousPower',
 ];
 
@@ -48,7 +50,7 @@ const VESSEL_REQUIRED = [
  * [id, 设备名, 单位, 设定值字段名, 设定值是否标 *, 自动化能力问题, 清单键]
  *
  * 原来「燃油系统类别」页上的六问合并到设备配置。
- * 能对应到具体设备的问题挂在该设备行上；对应不上的三项见 EXTRA_FUEL_QUESTIONS，
+ * 能对应到具体设备的问题挂在该设备行上；对应不上的两项见 EXTRA_FUEL_QUESTIONS，
  * 统一列在页面末尾。设备数量与原来保持一致，不新增。
  */
 const EQUIPMENT_TEMPLATE = [
@@ -63,7 +65,7 @@ const EQUIPMENT_TEMPLATE = [
   ['fine-filter', '细滤器', 'MPa', '压差', true, '', ''],
   ['viscosity', '黏度控制器', 'cSt', '黏度', false, '是否有燃油黏度控制', 'viscosityControl'],
   ['piping', '供回油管路', '', '', false, '', ''],
-  ['valve', '三通阀', '℃', '切换温度', true, '', ''],
+  ['valve', '三通阀', '℃', '切换温度', true, '是否可以自动切换回原燃油', 'autoSwitchBack'],
   ['sensor', '温度/压力/黏度传感器', '', '', false, '是否有燃油压力监测', 'pressureMonitor'],
   ['engine-speed', '主机转速参考', 'rpm', '额定转速', true, '', ''],
   ['engine-pump', '主机高压油泵', 'MPa', '出口压力', true, '', ''],
@@ -78,12 +80,11 @@ const DATA_SOURCES = ['自动采集', '仪表实测', '人工记录', '估算', 
 /**
  * 自动化能力清单。
  * 前两项能对应到具体设备（答案取自「本船是否有该设备」），
- * 后三项没有对应设备，单独在设备配置页末尾询问。
+ * 末尾两项没有对应设备，单独在设备配置页末尾询问。
  */
 const EXTRA_FUEL_QUESTIONS = [
   ['autoChangeover', '是否有自动燃油转换控制系统'],
   ['autoTempControl', '是否有自动温控'],
-  ['autoSwitchBack', '是否可以自动切换回原燃油'],
 ];
 
 const FUEL_QUESTIONS = [
@@ -105,10 +106,10 @@ const CHECKS = [
   { key: 'a22', equipment: '加热器', item: '操作（是否停止加热）', options: ['是', '否'] },
   { key: 'a12', equipment: '加热器', item: '温度（输入参数，温度或黏度）', unit: '℃', numeric: true, deviation: true },
   { key: 'a5', equipment: '精滤器', item: '是否堵塞', options: ['是', '否'] },
-  { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '漏油', '气穴'] },
+  { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '异常'] },
   { key: 'a7', equipment: '主机', item: '排气温度（即使一缸有问题也要记录）', options: ['正常', '不正常'] },
-  { key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, deviation: true, note: '偏离 ±5%' },
-  { key: 'a9', equipment: '主机', item: '负荷（下降 10%）', options: ['正常', '下降'] },
+  { key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, plain: true },
+  { key: 'a9', equipment: '主机', item: '负荷（浮动5%为异常）', options: ['正常', '异常'] },
   { key: 'a19', equipment: '传感器', item: '温度/压力/黏度/压差是否报警', options: ['正常', '报警'] },
 ];
 
@@ -145,11 +146,35 @@ function load() {
           installed: saved.installed !== false,
           spec: String(saved.spec ?? '').trim(),
           setpoint: String(saved.setpoint ?? '').trim(),
+          temperatureSetpoint: String(saved.temperatureSetpoint ?? '').trim(),
+          pressureSetpoint: String(saved.pressureSetpoint ?? '').trim(),
+          viscositySetpoint: String(saved.viscositySetpoint ?? '').trim(),
           status: saved.status === '正常' ? '正常' : '异常',
           lastService: String(saved.lastService ?? '').trim(),
           remark: String(saved.remark ?? '').trim(),
         };
       });
+      if (parsed.vessel && typeof parsed.vessel === 'object') {
+        const vessel = { ...parsed.vessel };
+        if (!vessel.shipLength && !vessel.shipBreadth && !vessel.shipDepth && vessel.dimensions) {
+          const parts = String(vessel.dimensions)
+            .split(/[\/×xX,，\s]+/)
+            .map((part) => part.trim())
+            .filter(Boolean);
+          vessel.shipLength = parts[0] || '';
+          vessel.shipBreadth = parts[1] || '';
+          vessel.shipDepth = parts[2] || '';
+        }
+        if (vessel.engineForm === '其他') vessel.engineForm = '';
+        delete vessel.dimensions;
+        delete vessel.asternResponseTime;
+        parsed.vessel = vessel;
+      }
+      if (Object.prototype.hasOwnProperty.call(parsed.extraQuestions, 'autoSwitchBack')) {
+        const valve = parsed.equipment.find((row) => row.id === 'valve');
+        if (valve) valve.installed = parsed.extraQuestions.autoSwitchBack === true;
+        delete parsed.extraQuestions.autoSwitchBack;
+      }
       // 旧版本（含预置演示数据）一律丢弃，回到空白初始状态
       if (parsed.demoVersion !== 6) return seed();
       return parsed;
@@ -161,7 +186,7 @@ function load() {
 function save() {
   const bdn = state.session?.bdnPhoto || '';
   const session = state.session ? { ...state.session, bdnPhoto: '' } : null;
-  const { dialog, nodeDraft, fuelDraft, riskNode, ...rest } = state;
+  const { dialog, nodeDraft, fuelDraft, riskNode, missingTouched, ...rest } = state;
   localStorage.setItem(KEY, JSON.stringify({
     ...rest,
     session,
@@ -208,6 +233,9 @@ function blankEquipment() {
     installed: true,
     spec: '',
     setpoint: '',
+    temperatureSetpoint: '',
+    pressureSetpoint: '',
+    viscositySetpoint: '',
     // 默认按异常录入：未逐项确认前不预设为正常。
     status: '异常',
     lastService: '',
@@ -223,6 +251,9 @@ function mergeEquipmentFields(list, data) {
     setpoint: String(data[`setpoint-${row.id}`] ?? row.setpoint ?? '').trim(),
     lastService: String(data[`service-${row.id}`] ?? row.lastService ?? '').trim(),
     remark: String(data[`remark-${row.id}`] ?? row.remark ?? '').trim(),
+    temperatureSetpoint: String(data[`sensor-temp-${row.id}`] ?? row.temperatureSetpoint ?? '').trim(),
+    pressureSetpoint: String(data[`sensor-pressure-${row.id}`] ?? row.pressureSetpoint ?? '').trim(),
+    viscositySetpoint: String(data[`sensor-viscosity-${row.id}`] ?? row.viscositySetpoint ?? '').trim(),
   }));
 }
 
@@ -291,9 +322,30 @@ function namesFor(count) {
   ));
 }
 
-function defaultTimes(count, theoryT) {
-  const end = Number.isFinite(theoryT) && theoryT > 0 ? Math.min(theoryT, 24) : 6;
-  return Array.from({ length: count }, (_, i) => Math.round((end * i) / (count - 1) * 10) / 10);
+function roundHours(value) {
+  return Math.round(value * 100) / 100;
+}
+
+/** 前 3 项保存的是累计时间点，页面上显示为持续时长。 */
+function displayFromStoredTimes(times) {
+  const t0 = Number(times[0] ?? 0);
+  const t1 = Number(times[1] ?? 0);
+  const t2 = Number(times[2] ?? 0);
+  return [t0, Math.max(0, t1 - t0), Math.max(0, t2 - t1), ...times.slice(3)];
+}
+
+function storedTimesFromDisplay(values) {
+  const d0 = Number(values[0] ?? 0);
+  const d1 = Number(values[1] ?? 0);
+  const d2 = Number(values[2] ?? 0);
+  return [roundHours(d0), roundHours(d0 + d1), roundHours(d0 + d1 + d2), ...values.slice(3)];
+}
+
+function defaultDisplayTimes(count, theoryT) {
+  const total = Number.isFinite(theoryT) && theoryT > 0 ? roundHours(theoryT) : 6;
+  const half = roundHours(total / 2);
+  const rest = roundHours(total - half);
+  return [0, half, rest, ...Array.from({ length: Math.max(0, count - 3) }, () => 0)];
 }
 
 function vesselReady() {
@@ -313,8 +365,6 @@ const DEVIATION_SPECS = {
         measuredLabel: '实测出口温度', referenceLabel: '正常出口温度 FOTK_T' },
   a20: { tolerancePercent: 10, referenceFrom: 'valve', unit: '℃',
          measuredLabel: '实测操作温度', referenceLabel: '合适操作温度 SW_T1' },
-  a8: { tolerancePercent: 5, referenceFrom: 'engine-speed', unit: 'r/min',
-        measuredLabel: '实际转速', referenceLabel: '正常营运转速' },
   a10: { tolerancePercent: 10, referenceFrom: 'supply-pump', unit: 'MPa',
          measuredLabel: '实测出口压力', referenceLabel: '正常出口压力 SP1/SP2' },
   a11: { tolerancePercent: 10, referenceFrom: 'circ-pump', unit: 'MPa',
@@ -323,9 +373,9 @@ const DEVIATION_SPECS = {
          measuredLabel: '实测温度或黏度', referenceLabel: '正常出口温度 Ht1' },
 };
 
-/** 偏差项的布尔语义：a3/a8/a10/a11/a12 的 true 表示偏离，a20 的 true 表示温度合适。 */
+/** 偏差项的布尔语义：a3/a10/a11/a12 的 true 表示偏离，a20 的 true 表示温度合适。 */
 const DEVIATION_FLAG_SEMANTICS = {
-  a3: 'deviated', a8: 'deviated', a10: 'deviated', a11: 'deviated', a12: 'deviated',
+  a3: 'deviated', a10: 'deviated', a11: 'deviated', a12: 'deviated',
   a20: 'acceptable',
 };
 
@@ -471,6 +521,9 @@ function inspectionComplete(inspection, bdnFilled, nodeIndex = 0) {
     if (item.deviation) {
       return (inspection.numericValues[item.key] || '').trim() !== '';
     }
+    if (item.plain) {
+      return (inspection.numericValues[item.key] || '').trim() !== '';
+    }
     if (item.numeric) {
       return (inspection.choiceValues[item.key] || '').trim() && (inspection.numericValues[item.key] || '').trim();
     }
@@ -502,7 +555,7 @@ const RISK_META = {
   a6: { equipment: '高压泵', title: '高压泵运行异常', advice: '核实主机入口温度和黏度，按主机厂规定调整；无法恢复时降负荷或按说明书处理。' },
   a7: { equipment: '主机', title: '排气温度异常', advice: '比较各缸排气温度，检查燃油温度、黏度、压力和滤器压差，必要时降负荷。' },
   a8: { equipment: '主机', title: '转速偏离 ±5%', advice: '暂停继续转换燃油，检查液位、泵、压力和阀门，并与驾驶台协调降负荷。' },
-  a9: { equipment: '主机', title: '负荷下降 10%', advice: '核实负荷是否真实下降，检查供油、滤器和高压油泵；持续下降时报告船长。' },
+  a9: { equipment: '主机', title: '负荷异常', advice: '核实主机负荷是否异常波动，检查供油、滤器和高压油泵；持续异常时报告船长。' },
   a10: { equipment: '供应泵', title: '压力偏离正常值', advice: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。' },
   a11: { equipment: '循环泵', title: '压力偏离正常值', advice: '检查吸入压力和流量。温度过高引起汽蚀时先降温，原因不明时转换备用泵。' },
   a12: { equipment: '加热器', title: '温度或黏度偏离正常值', advice: '按偏离的是温度还是黏度，调整加热或温控；自动失灵时改为手动。' },
@@ -531,7 +584,7 @@ function riskFactorsOf(inspection, nodeIndex) {
       equipment: meta.equipment,
       title: meta.title,
       detail: recorded ? `记录值：${recorded}${unit}` : '检查结果触发风险条件',
-      advice: meta.advice,
+      advice: meta.advice.replace(/[；;]/g, '\n'),
     };
   });
 }
@@ -566,7 +619,8 @@ function riskOf(inspection, nodeName, session = state.session) {
   const b2 = previousFault === '未解决' ? 0 : 1;
   const score = (tenths / 10) * b1 * b2;
   const factors = riskFactorsOf(inspection, nodeIndex);
-  const missing = session?.stageRecords?.[nodeName]?.dataSource === '缺失';
+  const sourceValue = session?.stageRecords?.[nodeName]?.dataSource;
+  const missing = Array.isArray(sourceValue) ? sourceValue.includes('缺失') : sourceValue === '缺失';
   let rank = score >= 1 ? 'low' : score <= 0.5 ? 'high' : 'medium';
   if (missing && rank === 'low') rank = 'medium';
   const label = rank === 'low' ? '低风险' : rank === 'medium' ? '中风险' : '高风险';
@@ -575,9 +629,14 @@ function riskOf(inspection, nodeName, session = state.session) {
   if (missing) hazardParts.push('本阶段数据缺失，不能按正常处理');
   if (previousFault === '未解决') hazardParts.push('上一节点的故障仍未消除');
   hazardParts.push(...factors.map((factor) => factor.title));
-  const measures = [...new Set(factors.map((factor) => factor.advice).filter(Boolean))];
+  const measures = [...new Set(
+    factors
+      .map((factor) => factor.advice)
+      .filter(Boolean)
+      .flatMap((advice) => advice.split(/[；;\n]/).map((line) => line.trim()).filter(Boolean)),
+  )];
   const measure = measures.length
-    ? measures.join('；')
+    ? measures.join('\n')
     : missing ? '补齐本阶段数据后重新评估。' : '继续按计划监视。';
   return {
     rank,
@@ -689,7 +748,7 @@ function previousRiskAnswerMissing(session, nodeIndex) {
 
 function itemHit(inspection, key) {
   const flags = inspection.flags || {};
-  // 偏差项（a3/a8/a10/a11/a12）已由 applyDerivedFlags 写入 flags，直接读
+  // 偏差项（a3/a10/a11/a12/a20）已由 applyDerivedFlags 写入 flags，直接读
   if (DEVIATION_FLAG_SEMANTICS[key] === 'deviated') return !!flags[key];
   if (key === 'a20' || key === 'a22' || key === 'b2') return flags[key] === false;
   return !!flags[key];
@@ -902,6 +961,7 @@ function resetToHome({ cancelSession = false } = {}) {
   }
   state.stack = [];
   state.tab = 'home';
+  state.missingTouched = {};
   clearTransient();
   save();
   render();
@@ -1118,7 +1178,8 @@ function settingsView() {
   const count = state.history.length;
   const hasVessel = !!(state.vessel && Object.values(state.vessel).some((value) => String(value || '').trim()));
   const hasEquipment = (state.equipment || []).some((item) =>
-    [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => String(value || '').trim()));
+    [item.spec, item.setpoint, item.temperatureSetpoint, item.pressureSetpoint, item.viscositySetpoint, item.status, item.lastService, item.remark]
+      .some((value) => String(value || '').trim()));
   const hasData = count > 0 || hasVessel || hasEquipment || !!state.session;
   return `
     <h1 class="page-title">设置</h1>
@@ -1131,7 +1192,7 @@ function settingsView() {
       <section class="card">
         <h2>关于</h2>
         <button class="list-row" data-action="guide"><span>了解本应用</span><span class="chev">›</span></button>
-        <div class="list-row"><span>应用版本</span><span>1.0.2</span></div>
+        <div class="list-row"><span>应用版本</span><span>1.0.4</span></div>
       </section>
       <section class="card settings-wide">
         <h2>数据管理</h2>
@@ -1174,8 +1235,16 @@ function equipmentView() {
           </div>` : ''}
           ${expanded ? `
           <div class="grid fields">
+            ${row.id === 'sensor' ? `
+            <div class="sensor-setpoints">
+              <label>温度设定值（℃）<input name="sensor-temp-${esc(row.id)}" value="${esc(row.temperatureSetpoint || '')}" ${locked} /></label>
+              <label>压力设定值（MPa）<input name="sensor-pressure-${esc(row.id)}" value="${esc(row.pressureSetpoint || '')}" ${locked} /></label>
+              <label>黏度设定值（cSt）<input name="sensor-viscosity-${esc(row.id)}" value="${esc(row.viscositySetpoint || '')}" ${locked} /></label>
+            </div>
+            ` : `
             <label>型号/规格<input name="spec-${esc(row.id)}" value="${esc(row.spec)}" ${locked} /></label>
             <label>${setpointLabel}${row.setpointRequired ? ' *' : ''}<input name="setpoint-${esc(row.id)}" value="${esc(row.setpoint)}" ${locked} /></label>
+            `}
             <label>最近检修时间<input type="date" name="service-${esc(row.id)}" value="${esc(toDateValue(row.lastService))}" ${locked} /></label>
             <label>备注<input name="remark-${esc(row.id)}" value="${esc(row.remark)}" ${locked} /></label>
           </div>
@@ -1274,24 +1343,32 @@ function timeView() {
 
 function nodeConfig() {
   if (state.nodeDraft) return state.nodeDraft;
-  if (ctx.session?.keyNodes) return ctx.session.keyNodes;
-  return { count: 6, names: namesFor(6), times: defaultTimes(6, ctx.session?.formulaParams?.T) };
+  if (ctx.session?.keyNodes) {
+    const count = ctx.session.keyNodes.count;
+    const times = displayFromStoredTimes(ctx.session.keyNodes.times || []);
+    while (times.length < count) times.push(0);
+    return { count, names: namesFor(count), times: times.slice(0, count) };
+  }
+  return { count: 6, names: namesFor(6), times: defaultDisplayTimes(6, ctx.session?.formulaParams?.T) };
 }
 
-/** 提交节点设置时的校验：时间不能倒退。 */
+/** 提交节点设置时的校验：所有持续时长/节点时间都必须为非负小时数。 */
 function nodeTimesValid(times) {
-  return times.every((time) => Number.isFinite(time) && time >= 0)
-    && times.every((time, index) => index === 0 || time >= times[index - 1]);
+  return times.every((time) => Number.isFinite(time) && time >= 0 && time <= NODE_TIME_MAX);
 }
 
 function nodesView() {
   if (!ctx.session?.formulaParams) return `${header('新增填报记录')}<div class="card"><h2>暂时无法进入</h2><p>请先完成换油时间设置。</p></div>`;
   const config = nodeConfig();
   const locked = ctx.readOnly;
-  const ordered = nodeTimesValid(config.times);
+  const valid = nodeTimesValid(config.times);
+  const suggestedTime = roundHours(
+    Number(config.times[0] || 0) + Number(config.times[1] || 0) + Number(config.times[2] || 0),
+  );
   return `
     ${header(ctx.readOnly ? '历史关键节点设置' : '新增填报记录')}
-    <p class="lede">前 3 个节点固定为换油前 / 换油中 / 换油后，之后按需添加进江关键节点。节点时间以小时计，后一个不能早于前一个。</p>
+    <p class="lede">前 3 项固定为换油前 / 换油中 / 换油后的持续时长，建议换油时间等于三项之和；进江关键节点填写从换油开始起的节点时间，默认 0。</p>
+    <p class="note">建议换油时间：<b>${esc(formatTime(suggestedTime))}</b>（换油前 + 换油中 + 换油后）</p>
     <form class="card node-form" data-form="nodes">
       <div class="node-list">
         ${config.names.map((name, index) => {
@@ -1299,7 +1376,7 @@ function nodesView() {
           return `
           <div class="node-row${isLast && !locked ? ' has-add' : ''}">
             <div class="node-index">${index + 1}</div>
-            <div class="node-name">${esc(name)}</div>
+            <div class="node-name">${esc(name)}<small>${index < 3 ? '持续时长' : '节点时间'}</small></div>
             <input class="node-time" name="time-${index}" inputmode="decimal" value="${esc(config.times[index] ?? '')}" ${locked ? 'disabled' : ''} />
             <span class="node-unit">h</span>
             ${isLast && !locked
@@ -1309,9 +1386,9 @@ function nodesView() {
         }).join('')}
         ${locked ? '' : `<p class="node-hint">点最后一个节点右侧的＋可以再加一个进江节点，最多 ${MAX_NODES} 个。</p>`}
       </div>
-      ${ordered ? '' : '<p class="note danger">节点时间需依次递增，请检查设置。</p>'}
+      ${valid ? '' : `<p class="note danger">每个值都必须是不小于 0 且不超过 ${NODE_TIME_MAX} 的小时数。</p>`}
       <div class="node-actions">
-        <button class="btn" type="submit" ${locked || !ordered ? 'disabled' : ''}>${ctx.edit ? '保存' : '继续'}</button>
+        <button class="btn" type="submit" ${locked || !valid ? 'disabled' : ''}>${ctx.edit ? '保存' : '继续'}</button>
       </div>
     </form>
   `;
@@ -1360,6 +1437,12 @@ function inspectView() {
   const inspection = session.inspections?.[name] || blankInspection();
   const locked = ctx.readOnly || !!session.inspectionCompletedAt?.[name];
   const stage = session.stageRecords?.[name] || {};
+  const touchedMissing = state.missingTouched?.[name] || [];
+  const stageSources = Array.isArray(stage.dataSource)
+    ? stage.dataSource
+    : stage.dataSource
+      ? [stage.dataSource]
+      : [];
   const previousRisk = previousNodeRisk(session, index);
   const previousRiskAnswered = typeof stage.prevRiskResolved === 'boolean'
     ? stage.prevRiskResolved
@@ -1417,16 +1500,19 @@ function inspectView() {
       <h2>BDN 燃油照片</h2>
       <p>全程只留一张。拍过之后，后面的节点不用再拍。</p>
       ${photoBlock}
-      ${locked ? '' : '<div class="row" style="margin-top:12px"><label style="margin:0">选择照片<input type="file" accept="image/*" data-file="bdn" /></label></div>'}
+      ${locked ? '' : `<div class="row check-item${photo || touchedMissing.includes('b1') ? '' : ' is-missing'}" data-missing-key="b1" data-missing-node="${esc(name)}" style="margin-top:12px"><label style="margin:0">选择照片<input type="file" accept="image/*" data-file="bdn" /></label></div>`}
       ${sulfurBlock}
     </section>
     <form class="grid" data-form="inspect" data-node="${index}">
-      ${groups.map((group) => `<section class="card"><h2>${esc(group.equipment)}</h2>${group.items.map((item) => checkControl(item, inspection, locked)).join('')}</section>`).join('')}
+      ${groups.map((group) => `<section class="card"><h2>${esc(group.equipment)}</h2>${group.items.map((item) => {
+        const missing = !locked && !touchedMissing.includes(item.key) && !checkItemFilledForUi(item, inspection);
+        return `<div class="check-item${missing ? ' is-missing' : ''}" data-missing-key="${esc(item.key)}" data-missing-node="${esc(name)}">${checkControl(item, inspection, locked)}</div>`;
+      }).join('')}</section>`).join('')}
       <section class="card">
         <h2>阶段记录</h2>
         <div class="label-line">数据来源</div>
-        <div class="choice">${DATA_SOURCES.map((source) => `<button type="button" class="${stage.dataSource === source ? 'on' : ''}" data-source="${esc(source)}" ${locked ? 'disabled' : ''}>${esc(source)}</button>`).join('')}</div>
-        ${stage.dataSource === '缺失' ? '<p class="note">缺失数据不能按正常处理，本节点低风险会升为中风险。</p>' : ''}
+        <div class="choice">${DATA_SOURCES.map((source) => `<button type="button" class="${stageSources.includes(source) ? 'on' : ''}" data-source="${esc(source)}" ${locked ? 'disabled' : ''}>${esc(source)}</button>`).join('')}</div>
+        ${stageSources.includes('缺失') ? '<p class="note">缺失数据不能按正常处理，本节点低风险会升为中风险。</p>' : ''}
         <label style="margin-top:16px">本阶段事件
           <textarea name="events" rows="3" ${locked ? 'disabled' : ''} placeholder="换油、阀门、滤器、报警、故障和处置">${esc(stage.events || '')}</textarea>
         </label>
@@ -1471,6 +1557,19 @@ function deviationVerdictHtml(item, value, reference, locked = false) {
   return '<div class="dev-hint">填写实测值后自动判定</div>';
 }
 
+/** 检查项当前是否已经填写（用于未填项红色提示，不替代提交校验）。 */
+function checkItemFilledForUi(item, inspection) {
+  if (!inspection) return false;
+  if (item.deviation || item.plain) {
+    return String(inspection.numericValues?.[item.key] || '').trim() !== '';
+  }
+  if (item.numeric) {
+    return String(inspection.numericValues?.[item.key] || '').trim() !== ''
+      && String(inspection.choiceValues?.[item.key] || '').trim() !== '';
+  }
+  return String(inspection.choiceValues?.[item.key] || '').trim() !== '';
+}
+
 function checkControl(item, inspection, locked) {
   const disabled = locked ? 'disabled' : '';
   // 偏差项：只填实测值，正常值从设备配置带入且只读，结论由公式算
@@ -1492,6 +1591,10 @@ function checkControl(item, inspection, locked) {
         }</div>
       </div>
     </div><div data-deviation-verdict="${item.key}">${verdict}</div>`;
+  }
+  if (item.plain) {
+    const value = inspection.numericValues?.[item.key] || '';
+    return `<label>${esc(item.item)}（${esc(item.unit || '')}）<input name="num-${item.key}" inputmode="decimal" value="${esc(value)}" ${disabled} /></label>`;
   }
   if (item.numeric) {
     const value = inspection.numericValues?.[item.key] || '';
@@ -1537,7 +1640,6 @@ function flowView() {
     <div class="section-label">关键时间节点</div>
     ${names.length ? `<div class="stack">${names.map((name, index) => {
       const done = nodeDone(index, session);
-      const current = !done && index === firstOpenNode(session);
       const accessible = ctx.readOnly || (session.fuelSystem && index <= firstOpenNode(session));
       const at = session.inspectionCompletedAt?.[name];
       const scheduled = dateAfterHours(session.createdAt, times[index] || 0);
@@ -1583,6 +1685,19 @@ function inspectionText(item, inspection) {
   return '未记录';
 }
 
+function equipmentSetpointText(item) {
+  if (item.id === 'sensor') {
+    return [
+      String(item.temperatureSetpoint || '').trim() ? `温度 ${String(item.temperatureSetpoint).trim()} ℃` : '',
+      String(item.pressureSetpoint || '').trim() ? `压力 ${String(item.pressureSetpoint).trim()} MPa` : '',
+      String(item.viscositySetpoint || '').trim() ? `黏度 ${String(item.viscositySetpoint).trim()} cSt` : '',
+    ].filter(Boolean).join('；');
+  }
+  return String(item.setpoint || '').trim()
+    ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}`
+    : '';
+}
+
 function buildProcessSheet(session, vessel, completedAt, savedAt) {
   const params = session.formulaParams || {};
   const names = session.keyNodes?.names || [];
@@ -1593,10 +1708,19 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
     return [name, `${formatDateTimeShort(planned)}（+${formatTime(times[index] || 0)}）`, submittedAt ? formatDateTimeShort(submittedAt) : '未记录'];
   }) : [['未记录', '未记录', '未记录']];
   const equipmentRows = (state.equipment || [])
-    .filter((item) => [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => String(value || '').trim()))
+    .filter((item) => [
+      item.spec,
+      item.setpoint,
+      item.temperatureSetpoint,
+      item.pressureSetpoint,
+      item.viscositySetpoint,
+      item.status,
+      item.lastService,
+      item.remark,
+    ].some((value) => String(value || '').trim()))
     .map((item) => [
       item.name,
-      String(item.setpoint || '').trim() ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}` : '未记录',
+      equipmentSetpointText(item) || '未记录',
       item.status || '未记录',
       [item.spec, item.lastService, item.remark].filter((value) => String(value || '').trim()).join('；') || '未记录',
     ]);
@@ -1660,7 +1784,12 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
       title: name,
       note: `计划时间 ${formatDateTimeShort(planned)} · 提交时间 ${submittedAt ? formatDateTimeShort(submittedAt) : '未记录'}`,
       fields: [
-        { label: '数据来源', value: stage.dataSource || '未记录' },
+        {
+          label: '数据来源',
+          value: Array.isArray(stage.dataSource)
+            ? stage.dataSource.join('、') || '未记录'
+            : stage.dataSource || '未记录',
+        },
         { label: '上个节点故障', value: risk?.previousFault || (index === 0 ? '无' : '未记录') },
         { label: '阶段事件', value: String(stage.events || '').trim() || '未记录' },
         { label: '风险等级', value: risk ? risk.label : '未记录' },
@@ -1732,7 +1861,7 @@ function sheetFileName(sheet) {
 
 function downloadSheet(sheet, fileName) {
   const tables = (block) => (block.tables || []).map((table) => `${table.title ? `<p>${esc(table.title)}</p>` : ''}<table><tr>${table.columns.map((column) => `<th>${esc(column)}</th>`).join('')}</tr>${table.rows.map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join('')}</tr>`).join('')}</table>`).join('');
-  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${tables(block)}${(block.footer || []).map((field) => `<table><tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr></table>`).join('')}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
+  const html = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>${esc(sheet.title)}</title><style>p,td,th{white-space:pre-line}</style></head><body><h1>${esc(sheet.title)}</h1><p>状态 ${esc(sheet.status)} · 开始于 ${esc(sheet.startedAt)}</p>${sheet.blocks.map((block) => `<h2>${esc(block.title)}</h2>${block.note ? `<p>${esc(block.note)}</p>` : ''}${block.fields ? `<table>${block.fields.map((field) => `<tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr>`).join('')}</table>` : ''}${tables(block)}${(block.footer || []).map((field) => `<table><tr><th>${esc(field.label)}</th><td>${esc(field.value)}</td></tr></table>`).join('')}`).join('')}<p>燃油信息暂不列入。</p></body></html>`;
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }));
   link.download = fileName;
@@ -1863,6 +1992,7 @@ function startFlow() {
     return;
   }
   state.session = null;
+  state.missingTouched = {};
   localStorage.removeItem(KEY + ':bdn');
   save();
   openPage('time');
@@ -2059,12 +2189,10 @@ function bind() {
     const C = Number(data.C);
     const S_hs = Number(data.S_hs);
     const S_ls = Number(data.S_ls);
-    // 低硫油必须真的低于限值，否则「降到 0.10%」这个前提不成立：
-    // calculateT 的分母兜底会算出一个看似正常的正数，把不可能的工况放过去。
-    if (!(S_ls >= 0 && S_ls < S_LIMIT)) {
+    if (!(S_ls >= 0 && S_ls <= S_LIMIT)) {
       showDialog({
         title: '硫含量不符合要求',
-        message: `新低硫油硫含量必须在 0 到 ${S_LIMIT}% 之间（不含 ${S_LIMIT}%），当前填的是 ${data.S_ls || 0}%。`,
+        message: `新低硫油硫含量必须在 0 到 ${S_LIMIT}% 之间（含 ${S_LIMIT}%），当前填的是 ${data.S_ls || 0}%。`,
         buttons: [{ text: '知道了', action: 'close' }],
       });
       return;
@@ -2082,7 +2210,7 @@ function bind() {
     // 低硫油硫含量允许 0（无硫燃油），其余参数必须大于 0。
     if (![V, C, S_hs, T].every((value) => Number.isFinite(value) && value > 0)
       || !Number.isFinite(S_ls)) {
-      showDialog({ title: '无法计算', message: '请填写大于 0 的 V、C、硫含量。低硫油硫含量还要低于 0.10%。', buttons: [{ text: '知道了', action: 'close' }] });
+      showDialog({ title: '无法计算', message: '请填写大于 0 的 V、C、S_hs，且高硫油硫含量应高于低硫油。', buttons: [{ text: '知道了', action: 'close' }] });
       return;
     }
     if (!state.session) {
@@ -2115,13 +2243,12 @@ function bind() {
     const draft = readNodeDraft();
     if (draft.count >= MAX_NODES) return;
     const count = draft.count + 1;
-    const next = defaultTimes(count, ctx.session.formulaParams.T);
     state.nodeDraft = {
       count,
       names: namesFor(count),
-      // 新节点继承最后一个节点的时间，不打断已填的顺序
+      // 新的进江节点默认 0，由船员按计划填写。
       times: Array.from({ length: count }, (_, index) => (
-        index < draft.count ? draft.times[index] : draft.times[draft.count - 1] ?? next[index]
+        index < draft.count ? draft.times[index] : 0
       )),
     };
     render();
@@ -2134,19 +2261,19 @@ function bind() {
     const count = Math.min(MAX_NODES, Math.max(MIN_NODES, draft.count));
     const names = namesFor(count);
     const times = draft.times.slice(0, count);
-    if (times.some((time) => !Number.isFinite(time) || time < 0)) {
-      showDialog({ title: '时间不正确', message: '每个节点都要填写不小于 0 的小时数。', buttons: [{ text: '知道了', action: 'close' }] });
-      return;
-    }
-    if (!times.every((time, index) => index === 0 || time >= times[index - 1])) {
-      showDialog({ title: '时间不正确', message: '后一个节点的时间不能早于前一个。', buttons: [{ text: '知道了', action: 'close' }] });
+    if (times.some((time) => !Number.isFinite(time) || time < 0 || time > NODE_TIME_MAX)) {
+      showDialog({ title: '时间不正确', message: `每个值都必须是不小于 0 且不超过 ${NODE_TIME_MAX} 的小时数。`, buttons: [{ text: '知道了', action: 'close' }] });
       return;
     }
     const kept = {};
     names.forEach((name) => {
       if (state.session.inspections?.[name]) kept[name] = state.session.inspections[name];
     });
-    state.session.keyNodes = { count, names, times };
+    const phaseTotal = roundHours(
+      Number(times[0] || 0) + Number(times[1] || 0) + Number(times[2] || 0),
+    );
+    state.session.keyNodes = { count, names, times: storedTimesFromDisplay(times) };
+    if (state.session.formulaParams) state.session.formulaParams.T = phaseTotal;
     state.session.inspections = kept;
     state.nodeDraft = null;
     // 燃油系统自动化清单已并入设备配置，这里直接按设备配置推导后进入第一个节点。
@@ -2268,9 +2395,18 @@ function bind() {
       const name = captureInspectForm(index);
       state.session.stageRecords = state.session.stageRecords || {};
       const current = state.session.stageRecords[name] || {};
+      const selected = Array.isArray(current.dataSource)
+        ? current.dataSource
+        : current.dataSource
+          ? [current.dataSource]
+          : [];
+      const source = node.dataset.source;
+      const next = selected.includes(source)
+        ? selected.filter((item) => item !== source)
+        : [...selected, source];
       state.session.stageRecords[name] = {
         ...current,
-        dataSource: current.dataSource === node.dataset.source ? undefined : node.dataset.source,
+        dataSource: next,
       };
       save();
       render();
@@ -2349,6 +2485,22 @@ function bind() {
         { text: '取消', ghost: true, action: 'close' },
         { text: '确认提交', action: 'submit-node' },
       ],
+    });
+  });
+  // 未填项先标红；点进输入框后取消红色，提交时仍由完整度校验拦截。
+  app.querySelectorAll('.check-item.is-missing input, .check-item.is-missing select, .check-item.is-missing textarea').forEach((input) => {
+    input.addEventListener('focus', () => {
+      const box = input.closest('.check-item');
+      if (!box) return;
+      box.classList.remove('is-missing');
+      const key = box.dataset.missingKey;
+      const nodeName = box.dataset.missingNode;
+      if (!key || !nodeName) return;
+      state.missingTouched = state.missingTouched || {};
+      const touched = state.missingTouched[nodeName] || [];
+      if (!touched.includes(key)) {
+        state.missingTouched[nodeName] = [...touched, key];
+      }
     });
   });
 }

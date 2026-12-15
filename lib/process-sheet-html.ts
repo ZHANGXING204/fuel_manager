@@ -98,6 +98,7 @@ export function renderProcessSheetHtml(sheet: ProcessSheetDocument): string {
       padding: 5px 7px;
       text-align: left;
       vertical-align: top;
+      white-space: pre-line;
     }
     th { background: #eef3f7; font-weight: 600; }
     table.fields th { width: 34%; background: #f6f8fa; color: #3d4c5c; font-weight: 500; }

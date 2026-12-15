@@ -11,6 +11,10 @@ export interface EquipmentRecord {
   spec: string;
   /** 关键参数设定值 */
   setpoint: string;
+  /** 温度/压力/黏度传感器：三个设定值 */
+  temperatureSetpoint?: string;
+  pressureSetpoint?: string;
+  viscositySetpoint?: string;
   unit: string;
   /** 设定值字段名称，例如「出口温度」「压差」 */
   setpointLabel: string;
@@ -40,7 +44,7 @@ export const EQUIPMENT_TEMPLATE: EquipmentRecord[] = [
   { id: 'fine-filter', name: '细滤器', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '压差', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
   { id: 'viscosity', name: '黏度控制器', spec: '', setpoint: '', unit: 'cSt', setpointLabel: '黏度', setpointRequired: false, installed: true, question: '是否有燃油黏度控制', checklistKey: 'viscosityControl', status: '', lastService: '', remark: '' },
   { id: 'piping', name: '供回油管路', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
-  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', setpointLabel: '切换温度', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
+  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', setpointLabel: '切换温度', setpointRequired: true, installed: true, question: '是否可以自动切换回原燃油', checklistKey: 'autoSwitchBack', status: '', lastService: '', remark: '' },
   { id: 'sensor', name: '温度/压力/黏度传感器', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '是否有燃油压力监测', checklistKey: 'pressureMonitor', status: '', lastService: '', remark: '' },
   { id: 'engine-speed', name: '主机转速参考', spec: '', setpoint: '', unit: 'rpm', setpointLabel: '额定转速', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
   { id: 'engine-pump', name: '主机高压油泵', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '出口压力', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
@@ -49,11 +53,10 @@ export const EQUIPMENT_TEMPLATE: EquipmentRecord[] = [
   { id: 'alarm', name: '主机报警与监控', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '是否有远程报警', checklistKey: 'remoteAlarm', status: '', lastService: '', remark: '' },
 ];
 
-/** 没有对应设备的三项自动化能力问题，统一显示在设备配置页末尾。 */
+/** 没有对应设备的自动化能力问题，统一显示在设备配置页末尾。 */
 export const EXTRA_FUEL_QUESTIONS: { key: string; label: string }[] = [
   { key: 'autoChangeover', label: '是否有自动燃油转换控制系统' },
   { key: 'autoTempControl', label: '是否有自动温控' },
-  { key: 'autoSwitchBack', label: '是否可以自动切换回原燃油' },
 ];
 
 /** 全部 6 项燃油系统自动化能力问题（顺序与 Web 端一致）。 */
@@ -78,19 +81,35 @@ export async function loadEquipmentCatalog(): Promise<EquipmentRecord[]> {
     if (!Array.isArray(parsed)) return blankEquipmentCatalog();
     const saved = new Map(parsed.map((item) => [item.id, item]));
     // 设备名称、单位、字段名由模板维护；旧存档只覆盖用户填写值。
-    return EQUIPMENT_TEMPLATE.map((item) => {
+    const catalog: EquipmentRecord[] = EQUIPMENT_TEMPLATE.map((item) => {
       const old = saved.get(item.id);
       if (!old) return { ...item };
       return {
         ...item,
         spec: typeof old.spec === 'string' ? old.spec : '',
         setpoint: typeof old.setpoint === 'string' ? old.setpoint : '',
+        temperatureSetpoint: typeof old.temperatureSetpoint === 'string' ? old.temperatureSetpoint : '',
+        pressureSetpoint: typeof old.pressureSetpoint === 'string' ? old.pressureSetpoint : '',
+        viscositySetpoint: typeof old.viscositySetpoint === 'string' ? old.viscositySetpoint : '',
         installed: old.installed !== false,
         status: old.status === '正常' || old.status === '异常' ? old.status : '',
         lastService: typeof old.lastService === 'string' ? old.lastService : '',
         remark: typeof old.remark === 'string' ? old.remark : '',
       };
     });
+    // 旧版本把“是否可以自动切换回原燃油”放在末尾额外问题中；
+    // 现在该问题控制三通阀，读取旧数据时迁移到三通阀的 installed。
+    try {
+      const rawExtra = await AsyncStorage.getItem(EXTRA_FUEL_KEY);
+      const oldExtra = rawExtra ? JSON.parse(rawExtra) as Record<string, unknown> : null;
+      if (oldExtra && typeof oldExtra.autoSwitchBack === 'boolean') {
+        const valve = catalog.find((item) => item.id === 'valve');
+        if (valve) valve.installed = oldExtra.autoSwitchBack;
+      }
+    } catch {
+      // 忽略旧额外问题读取失败，不影响设备配置。
+    }
+    return catalog;
   } catch {
     return blankEquipmentCatalog();
   }
@@ -129,7 +148,7 @@ export async function clearExtraFuelAnswers(): Promise<void> {
   await AsyncStorage.removeItem(EXTRA_FUEL_KEY);
 }
 
-/** 由设备安装状态和额外三项自动化问题推导 6 项燃油系统能力清单。 */
+/** 由设备安装状态和末尾额外自动化问题推导 6 项燃油系统能力清单。 */
 export function deriveFuelSystemSelection(
   list: EquipmentRecord[],
   extra: ExtraFuelAnswers,

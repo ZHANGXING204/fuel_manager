@@ -565,6 +565,7 @@ input:disabled, select:disabled { background: #eef3f7; border-color: #c5d0da; co
   font-size: 17px;
 }
 .node-name { font-size: 22px; }
+.node-name small { display: block; color: var(--muted); font-size: 14px; line-height: 1.3; }
 .node-time {
   margin: 0 !important;
   min-height: 48px !important;
@@ -647,6 +648,12 @@ input:disabled, select:disabled { background: #eef3f7; border-color: #c5d0da; co
   letter-spacing: 0.06em;
 }
 .equipment-row .grid.fields { grid-template-columns: 1fr 1fr; gap: 12px; }
+.sensor-setpoints {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
 /* 状态按钮统一放在每台设备的右下方，与字段区拉开一排。 */
 .row-actions {
   display: flex;
@@ -793,6 +800,21 @@ textarea {
 .risk-box-rank.low { color: #16794f; }
 .risk-box-rank.medium { color: #8a6207; }
 .risk-box-rank.high { color: #b42318; }
+.risk-box p { white-space: pre-line; }
+.card p, .factor-advice { white-space: pre-line; }
+.record-table td, .record-table th { white-space: pre-line; }
+.check-item.is-missing input,
+.check-item.is-missing select,
+.check-item.is-missing textarea {
+  outline: 2px solid var(--coral);
+  outline-offset: 1px;
+  border-color: var(--coral);
+}
+.check-item.is-missing .choice {
+  padding: 5px;
+  border: 1.5px solid var(--coral);
+  border-radius: var(--radius-sm);
+}
 
 @media (max-width: 960px) {
   .sitebar, .frame { padding-left: 16px; padding-right: 16px; }
@@ -800,6 +822,7 @@ textarea {
   .settings-grid, .split, .summary, .board-top, .grid.fields { grid-template-columns: 1fr; }
   .step-grid, .stats { grid-template-columns: 1fr 1fr; }
   .equipment-row .grid.fields { grid-template-columns: 1fr; }
+  .sensor-setpoints { grid-template-columns: 1fr; }
   .dev-row { grid-template-columns: 1fr; }
   .node-row { grid-template-columns: 34px minmax(0, 1fr) 96px; }
   .node-row .node-unit { display: none; }

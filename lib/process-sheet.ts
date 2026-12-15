@@ -27,16 +27,17 @@ const VESSEL_FIELDS: { key: keyof VesselInfo; label: string; unit?: string }[] =
   { key: 'buildYear', label: '建造年份' },
   { key: 'grossTonnage', label: '总吨', unit: 'GT' },
   { key: 'deadweight', label: '载重吨', unit: 't' },
-  { key: 'dimensions', label: '船长/船宽/型深', unit: 'm' },
+  { key: 'shipLength', label: '船长', unit: 'm' },
+  { key: 'shipBreadth', label: '船宽', unit: 'm' },
+  { key: 'shipDepth', label: '型深', unit: 'm' },
   { key: 'draftBow', label: '艏吃水', unit: 'm' },
   { key: 'draftStern', label: '艉吃水', unit: 'm' },
   { key: 'draft', label: '平均吃水', unit: 'm' },
   { key: 'engineModel', label: '主机型号' },
-  { key: 'engineForm', label: '主机形式' },
+  { key: 'engineForm', label: '主机型式' },
   { key: 'nominalPower', label: '主机额定功率', unit: 'kW' },
   { key: 'minStableRpm', label: '当前主机最低稳定转速', unit: 'r/min' },
   { key: 'maxContinuousPower', label: '当前主机最大持续功率', unit: 'kW' },
-  { key: 'asternResponseTime', label: '当前正常倒车响应时间', unit: 's' },
   { key: 'fuelSystemStructure', label: '燃油系统结构' },
   { key: 'changeoverControl', label: '转换控制方式' },
   { key: 'remarks', label: '特殊说明/既往故障' },
@@ -95,6 +96,17 @@ function formatDecimal(value: number): string {
   return String(Math.round(value * 1000) / 1000);
 }
 
+function equipmentSetpointText(item: EquipmentRecord): string {
+  if (item.id === 'sensor') {
+    return [
+      item.temperatureSetpoint ? `温度 ${item.temperatureSetpoint} ℃` : '',
+      item.pressureSetpoint ? `压力 ${item.pressureSetpoint} MPa` : '',
+      item.viscositySetpoint ? `黏度 ${item.viscositySetpoint} cSt` : '',
+    ].filter(Boolean).join('；');
+  }
+  return item.setpoint ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}` : '';
+}
+
 /** BDN 燃油信息暂不进入记录表。 */
 function isFuelInfoItem(key: string, item: string): boolean {
   return key === 'b1' || item.includes('燃油信息') || item.includes('BDN');
@@ -150,12 +162,21 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
 
   const equipment = input.equipment ?? [];
   const filledEquipment = equipment.filter((item) =>
-    [item.spec, item.setpoint, item.status, item.lastService, item.remark].some((value) => value.trim() !== ''),
+    [
+      item.spec,
+      item.setpoint,
+      item.temperatureSetpoint,
+      item.pressureSetpoint,
+      item.viscositySetpoint,
+      item.status,
+      item.lastService,
+      item.remark,
+    ].some((value) => String(value ?? '').trim() !== ''),
   );
   const fuelRows = filledEquipment.length
     ? filledEquipment.map((item) => [
         item.name,
-        item.setpoint.trim() ? `${item.setpoint}${item.unit ? ` ${item.unit}` : ''}` : MISSING,
+        equipmentSetpointText(item) || MISSING,
         item.status || MISSING,
         [item.spec, item.lastService, item.remark].filter((value) => value.trim()).join('；') || MISSING,
       ])
@@ -225,6 +246,9 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       const submittedAt = session.inspectionCompletedAt?.[name];
       const planned = dateAfterHours(session.createdAt, times[index] ?? 0);
       const stage = session.stageRecords?.[name];
+      const dataSources = Array.isArray(stage?.dataSource)
+        ? stage.dataSource.join('、')
+        : stage?.dataSource ?? '';
       const assessment = inspection && isInspectionComplete(inspection, !!session.bdnPhotoUri, index === 0)
         ? assessNodeRisk(session, name)
         : null;
@@ -245,7 +269,7 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
           submittedAt ? stamp(submittedAt) : MISSING
         }`,
         fields: [
-          { label: '数据来源', value: stage?.dataSource || MISSING },
+          { label: '数据来源', value: dataSources || MISSING },
           { label: '上个节点故障', value: assessment?.previousFault ?? (index === 0 ? '无' : MISSING) },
           { label: '阶段事件', value: stage?.events?.trim() || MISSING },
           { label: '风险等级', value: assessment ? RISK_RANK_LABEL[assessment.rank] : MISSING },

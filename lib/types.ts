@@ -28,14 +28,15 @@ export interface FormulaParams {
  * 关键时间节点设置
  * 前 3 个节点固定命名为换油前 / 换油中 / 换油后，
  * 后续节点命名为进江安全节点 1、2、……
- * 节点数量最低为 6，各节点时间需保持单调不减。
+ * 节点数量最低为 6。前 3 项由持续时长换算为累计时间点保存，
+ * 进江节点直接保存从换油开始起的节点时间点。
  */
 export interface KeyNodeConfig {
   /** 节点数量（>= 6） */
   count: number;
   /** 各节点名称，长度与 count 一致 */
   names: string[];
-  /** 各节点发生时间（小时），单调不减，长度与 count 一致 */
+  /** 各节点发生时间点（小时），长度与 count 一致 */
   times: number[];
 }
 
@@ -75,9 +76,9 @@ export interface EquipmentInspection {
   a6: boolean;
   /** 主机排气温度是否不正常（true → -0.5） */
   a7: boolean;
-  /** 主机转速是否偏离 ±5%（true → -0.5） */
+  /** 主机转速记录（仅记录，不再与设定转速自动比较） */
   a8: boolean;
-  /** 主机负荷是否下降 10%（true → -0.5） */
+  /** 主机负荷是否异常（true → -0.5） */
   a9: boolean;
   /** 供应泵压力是否偏离正常值（true → a10=-0.1） */
   a10: boolean;
@@ -99,7 +100,7 @@ export interface EquipmentInspection {
    */
   numericValues: Record<string, string>;
   /**
-   * 与正常值比较的项的参考值（a3 出口温度、a20 三通阀温度、a8 转速）。
+   * 与正常值比较的项的参考值（a3 出口温度、a20 三通阀温度等）。
    * 参考值来自设备配置的设定值，可在此覆盖。
    */
   referenceValues?: Record<string, string>;
@@ -173,7 +174,8 @@ export type ClosureState = '已闭环' | '未闭环';
 
 /** 一个关键节点上由船员记录的事实。风险等级不在这里填写。 */
 export interface StageRecord {
-  dataSource?: DataSource;
+  /** 数据来源可多选；旧记录仍是单个字符串。 */
+  dataSource?: DataSource | DataSource[];
   /** 换油、阀门、滤器、报警、故障和处置 */
   events?: string;
   /**
