@@ -72,6 +72,19 @@ sed -i 's/^VIEW_PASSWORD=.*/VIEW_PASSWORD=新的口令/' /etc/fuel-upload.env
 systemctl restart fuel-upload
 ```
 
+## 部署网页演示版
+
+静态网页与上传后端互相独立，网页使用 80 端口，上传后端和查看页使用 3000 端口。
+在服务器 root 终端执行：
+
+```bash
+curl -fsSL https://cdn.jsdelivr.net/gh/ZHANGXING204/fuel_manager@main/server/install-web.sh -o /tmp/install-web.sh
+bash /tmp/install-web.sh
+```
+
+部署完成后访问 `http://182.92.89.180/`。网页演示版的数据仍保存在访问者浏览器本地，
+不会自动读取 App 上传到服务器的 PDF。
+
 ## 本机运行
 
 ```bash
