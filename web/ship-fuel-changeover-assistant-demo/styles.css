@@ -745,6 +745,14 @@ textarea {
 .dev-verdict.ok { background: rgba(31,143,95,0.10); color: #16794f; border: 1px solid #1f8f5f; }
 .dev-verdict.bad { background: rgba(214,69,69,0.10); color: #b42318; border: 1px solid #d64545; }
 .dev-verdict.warn { background: #fff4d6; color: #8a6207; border: 1px solid #c48a12; }
+.dev-verdict-link {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+}
+.dev-verdict-link:hover { background: #ffe8ad; }
 .dev-hint { color: var(--muted); font-size: 16px; margin-top: 4px; }
 
 /* ---------- BDN 硫含量判定 ---------- */

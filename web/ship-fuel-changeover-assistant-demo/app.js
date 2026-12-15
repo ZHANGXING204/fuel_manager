@@ -1453,7 +1453,7 @@ function inspectView() {
  * 偏差项结论的一句话判定。渲染和输入时即时刷新都走这里，
  * 保证「填完立刻看到判定」和「重新渲染后的判定」是同一套逻辑。
  */
-function deviationVerdictHtml(item, value, reference) {
+function deviationVerdictHtml(item, value, reference, locked = false) {
   const result = computeDeviation(item.key, value, reference);
   const missingRef = !reference;
   if (result) {
@@ -1462,7 +1462,11 @@ function deviationVerdictHtml(item, value, reference) {
     } · 偏差 ${result.percent > 0 ? '+' : ''}${result.percent.toFixed(1)}%（容许 ±${result.tolerancePercent}%）</div>`;
   }
   if (missingRef) {
-    return '<div class="dev-verdict warn">正常值未配置，无法判定。请到「设置 → 设备配置」填写设定值。</div>';
+    const configName = '机舱燃油+动力系统配置';
+    if (locked) {
+      return `<div class="dev-verdict warn">正常值未配置，无法判定。请到「设置 → ${configName}」填写设定值。</div>`;
+    }
+    return `<button type="button" class="dev-verdict warn dev-verdict-link" data-equipment-link="1">正常值未配置，无法判定。点击前往「设置 → ${configName}」填写设定值。</button>`;
   }
   return '<div class="dev-hint">填写实测值后自动判定</div>';
 }
@@ -1475,7 +1479,7 @@ function checkControl(item, inspection, locked) {
     const value = inspection.numericValues?.[item.key] || '';
     const reference = resolveReference(inspection, item.key);
     const missingRef = !reference;
-    const verdict = deviationVerdictHtml(item, value, reference);
+    const verdict = deviationVerdictHtml(item, value, reference, locked);
     return `<div class="dev-row" data-deviation-row="${item.key}" data-reference="${esc(reference)}">
       <div class="dev-cell">
         <div class="dev-label">${esc(spec?.measuredLabel || '实测值')}</div>
@@ -1622,7 +1626,7 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
       fields: [{ label: '准备阶段安全评估', value: preparationSafety() }],
       tables: [
         {
-          title: '设备配置',
+          title: '机舱燃油+动力系统配置',
           columns: ['设备', '设定值', '状态', '备注'],
           rows: equipmentRows.length ? equipmentRows : [['未记录', '未记录', '未记录', '未记录']],
         },
@@ -1922,7 +1926,7 @@ function bind() {
     showDialog({
       title: '了解本应用',
       message: [
-        '1. 记录航次、船舶静态资料和燃油系统设备配置，这些资料可以留给下一航次再改。',
+        '1. 记录航次、船舶静态资料和机舱燃油+动力系统配置，这些资料可以留给下一航次再改。',
         '2. 按航行计划设置关键节点：换油前、换油中、换油后，以及进江关键节点。节点不少于 6 个，可在换油后之后直接添加。',
         '3. 每个节点记录设备参数、数据来源和本阶段事件。缺失数据不能按正常处理。',
         '4. 上一节点的故障还没解决时，本节点按高风险提示，并给出处置方向。',
@@ -1946,7 +1950,7 @@ function bind() {
   app.querySelector('[data-action="clear-all"]')?.addEventListener('click', () => {
     showDialog({
       title: '清除所有数据',
-      message: '将删除船舶基础信息、设备配置、进行中的换油流程及其照片，以及全部换油历史记录。此操作不可撤销。',
+      message: '将删除船舶基础信息、机舱燃油+动力系统配置、进行中的换油流程及其照片，以及全部换油历史记录。此操作不可撤销。',
       buttons: [
         { text: '取消', ghost: true, action: 'close' },
         { text: '确认清除', danger: true, action: 'clear-all' },
@@ -2171,7 +2175,29 @@ function bind() {
     const item = CHECKS.find((check) => check.key === key);
     if (!item) return;
     input.addEventListener('input', () => {
-      verdictBox.innerHTML = deviationVerdictHtml(item, input.value.trim(), reference);
+      const form = app.querySelector('[data-form="inspect"]');
+      const index = form ? Number(form.dataset.node) : -1;
+      const nodeName = ctx.session?.keyNodes?.names?.[index];
+      const locked = ctx.readOnly || !!ctx.session?.inspectionCompletedAt?.[nodeName];
+      verdictBox.innerHTML = deviationVerdictHtml(item, input.value.trim(), reference, locked);
+    });
+  });
+  // 黄色“正常值未配置”提示条整体可点击，跳到机舱燃油+动力系统配置。
+  app.querySelectorAll('[data-deviation-verdict]').forEach((box) => {
+    box.addEventListener('click', (event) => {
+      const link = event.target && typeof event.target.closest === 'function'
+        ? event.target.closest('[data-equipment-link]')
+        : null;
+      if (!link || ctx.readOnly) return;
+      const form = app.querySelector('[data-form="inspect"]');
+      if (!form) return;
+      const index = Number(form.dataset.node);
+      const nodeName = ctx.session?.keyNodes?.names?.[index];
+      // 未提交的节点先保存当前录入内容，再跳转到配置页。
+      if (nodeName && !ctx.session?.inspectionCompletedAt?.[nodeName]) {
+        captureInspectForm(index);
+      }
+      openPage('equipment', { edit: true });
     });
   });
   /** 把检查表单里的数值和阶段事件写回会话。 */
@@ -2302,10 +2328,10 @@ function bind() {
         title: '正常值未配置',
         message: `以下项缺少正常值，无法判定是否偏离：${unresolved
           .map((item) => DEVIATION_SPECS[item.key]?.measuredLabel || item.key)
-          .join('、')}。请先到「设置 → 设备配置」填写对应设定值。`,
+          .join('、')}。请先到「设置 → 机舱燃油+动力系统配置」填写对应设定值。`,
         buttons: [
           { text: '取消', ghost: true, action: 'close' },
-          { text: '去设备配置', action: 'open-equipment' },
+          { text: '去机舱燃油+动力系统配置', action: 'open-equipment' },
         ],
       });
       return;
