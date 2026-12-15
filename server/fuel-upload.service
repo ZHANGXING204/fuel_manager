@@ -1,0 +1,33 @@
+[Unit]
+Description=Fuel Changeover PDF Upload API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fuelupload
+Group=fuelupload
+WorkingDirectory=/opt/fuel-upload
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=HOST=0.0.0.0
+Environment=UPLOAD_DIR=/opt/fuel-upload/uploads
+Environment=MAX_UPLOAD_BYTES=52428800
+# Optional shared-secret auth. If set, the app must send the same value in X-Upload-Key.
+# Environment=UPLOAD_API_KEY=replace-with-a-long-random-secret
+ExecStart=/usr/bin/node /opt/fuel-upload/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+RestrictAddressFamilies=AF_INET AF_INET6
+ReadWritePaths=/opt/fuel-upload/uploads
+
+[Install]
+WantedBy=multi-user.target
