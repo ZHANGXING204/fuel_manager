@@ -35,11 +35,12 @@ API 服务器地址统一在 `app.config.ts` 的 `extra.apiBaseUrl` 字段配置
 ```ts
 // app.config.ts
 extra: {
-  apiBaseUrl: 'http://your-server:port/api',
+  apiBaseUrl: 'http://182.92.89.180:3000',
 },
 ```
 
-若未配置或读取失败，将自动降级为默认地址 `http://127.0.0.1:3000/api`（仅用于本地开发调试）。
+上传接口会自动在基础地址后拼接 `/api/records`。若未配置，App 不会发送上传请求，
+记录会保持“未上传”，等网络恢复或重新配置后再补传。
 
 > **注意**：Android 默认不允许 HTTP 明文流量，本项目已在 `expo-build-properties` 中开启 `usesCleartextTraffic: true`，如需切换为 HTTPS 可将该选项移除并更新 `apiBaseUrl`。
 ### 快速预览 - Android

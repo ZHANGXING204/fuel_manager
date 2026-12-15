@@ -5,7 +5,7 @@ const _packageName = 'com.rosemoe.fuelchangeover';
 const config: ExpoConfig = {
   name: '船舶换油助手',
   slug: 'fuel-changeover',
-  version: '1.0.2',
+  version: '1.0.3',
   orientation: 'portrait',
   icon: './assets/images/icon.png',
   scheme: 'fuelchangeover',
@@ -75,7 +75,7 @@ const config: ExpoConfig = {
     reactCompiler: true,
   },
   extra: {
-    apiBaseUrl: '',
+    apiBaseUrl: 'http://182.92.89.180:3000',
     eas: {
       projectId: '21cfbb40-8a72-4a3d-b791-5dfa96bf4f4e',
     },
