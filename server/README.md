@@ -4,6 +4,8 @@
 
 - `GET /health`：健康检查
 - `POST /api/records`：接收 PDF 原始请求体
+- `GET /`：带共享口令的 PDF 查看页
+- `GET /files/<stored-name>`：带共享口令的 PDF 查看/下载
 
 ## 接口协议
 
@@ -23,6 +25,10 @@ X-File-Name: <URL 编码后的 PDF 文件名>
 可选鉴权：设置环境变量 `UPLOAD_API_KEY` 后，请求必须带
 `X-Upload-Key: <同一个值>`（或 `Authorization: Bearer <同一个值>`）。当前默认未开启。
 
+查看页使用 HTTP Basic Auth，账号固定为 `viewer`，口令来自 `/etc/fuel-upload.env`
+中的 `VIEW_PASSWORD`。浏览器打开 `http://182.92.89.180:3000/` 后输入账号口令即可
+查看列表、在线打开和下载 PDF。别人只需要这个共享口令，不需要阿里云账号。
+
 ## Ubuntu 部署
 
 当前测试服务器的公网 IP 是 `182.92.89.180`，使用 Ubuntu 24.04。
@@ -35,7 +41,7 @@ bash /tmp/fuel-upload-install.sh
 ```
 
 脚本会安装 Node.js 22、创建 `fuelupload` 系统用户、写入并启动
-`fuel-upload.service`，最后请求本机 `/health`。
+`fuel-upload.service`，首次运行时生成查看口令，最后请求本机 `/health`。
 
 如果 GitHub raw 无法访问，可以改用：
 
@@ -51,17 +57,33 @@ systemctl status fuel-upload --no-pager
 curl http://127.0.0.1:3000/health
 ```
 
+查看 PDF：
+
+```text
+http://182.92.89.180:3000/
+用户名：viewer
+密码：首次安装时安装脚本输出的 Viewer password（保存在 /etc/fuel-upload.env）
+```
+
+修改查看口令：
+
+```bash
+sed -i 's/^VIEW_PASSWORD=.*/VIEW_PASSWORD=新的口令/' /etc/fuel-upload.env
+systemctl restart fuel-upload
+```
+
 ## 本机运行
 
 ```bash
 node server/server.mjs
 ```
 
-可用环境变量：`PORT`、`HOST`、`UPLOAD_DIR`、`MAX_UPLOAD_BYTES`、`UPLOAD_API_KEY`。
+可用环境变量：`PORT`、`HOST`、`UPLOAD_DIR`、`MAX_UPLOAD_BYTES`、`UPLOAD_API_KEY`、
+`VIEW_USER`、`VIEW_PASSWORD`。
 
 ## 安全说明
 
 - 服务以独立的 `fuelupload` 低权限用户运行，脚本带有 systemd 基础隔离。
-- 目前未开启接口鉴权。对外提供前建议设置 `UPLOAD_API_KEY`，并在 App 中发送
-  `X-Upload-Key`。
+- 查看页有共享口令；但上传接口目前未开启鉴权，对外提供前建议设置
+  `UPLOAD_API_KEY`，并在 App 中发送 `X-Upload-Key`。
 - 当前使用 HTTP 3000 端口；正式生产建议绑定域名并配置 HTTPS。

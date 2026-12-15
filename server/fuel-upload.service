@@ -13,6 +13,8 @@ Environment=PORT=3000
 Environment=HOST=0.0.0.0
 Environment=UPLOAD_DIR=/opt/fuel-upload/uploads
 Environment=MAX_UPLOAD_BYTES=52428800
+Environment=VIEW_USER=viewer
+EnvironmentFile=/etc/fuel-upload.env
 # Optional shared-secret auth. If set, the app must send the same value in X-Upload-Key.
 # Environment=UPLOAD_API_KEY=replace-with-a-long-random-secret
 ExecStart=/usr/bin/node /opt/fuel-upload/server.mjs

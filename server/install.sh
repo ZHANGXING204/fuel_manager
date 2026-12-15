@@ -63,6 +63,22 @@ fetch_file "fuel-upload.service" "$TMP_DIR/fuel-upload.service"
 install -o root -g root -m 0644 "$TMP_DIR/server.mjs" /opt/fuel-upload/server.mjs
 install -o root -g root -m 0644 "$TMP_DIR/fuel-upload.service" /etc/systemd/system/fuel-upload.service
 
+VIEW_PASSWORD_GENERATED=""
+if [ ! -f /etc/fuel-upload.env ] || ! grep -Eq '^VIEW_PASSWORD=.+' /etc/fuel-upload.env; then
+  VIEW_PASSWORD_GENERATED="$(node -e "console.log(require('node:crypto').randomBytes(12).toString('hex'))")"
+  if [ -f /etc/fuel-upload.env ]; then
+    TMP_ENV="$(mktemp)"
+    grep -v '^VIEW_PASSWORD=' /etc/fuel-upload.env > "$TMP_ENV" || true
+    printf 'VIEW_PASSWORD=%s\n' "$VIEW_PASSWORD_GENERATED" >> "$TMP_ENV"
+    install -o root -g root -m 0600 "$TMP_ENV" /etc/fuel-upload.env
+    rm -f "$TMP_ENV"
+  else
+    printf 'VIEW_PASSWORD=%s\n' "$VIEW_PASSWORD_GENERATED" > /etc/fuel-upload.env
+    chown root:root /etc/fuel-upload.env
+    chmod 0600 /etc/fuel-upload.env
+  fi
+fi
+
 echo "==> Starting service"
 systemctl daemon-reload
 systemctl enable fuel-upload
@@ -85,3 +101,10 @@ fi
 echo
 echo "==> Done. Upload directory: /opt/fuel-upload/uploads"
 echo "==> Public URL: http://182.92.89.180:3000"
+echo "==> Viewer URL: http://182.92.89.180:3000/"
+echo "==> Viewer username: viewer"
+if [ -n "$VIEW_PASSWORD_GENERATED" ]; then
+  echo "==> Viewer password: $VIEW_PASSWORD_GENERATED"
+else
+  echo "==> Viewer password is already configured in /etc/fuel-upload.env"
+fi

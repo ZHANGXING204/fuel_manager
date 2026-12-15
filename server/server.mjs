@@ -48,6 +48,28 @@ function constantTimeEqual(a, b) {
   return timingSafeEqual(left, right);
 }
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDisplayTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+}
+
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -85,6 +107,9 @@ export function createUploadServer(options = {}) {
   const maxUploadBytes = options.maxUploadBytes
     ?? (Number.isFinite(envMaxUploadBytes) ? envMaxUploadBytes : DEFAULT_MAX_UPLOAD_BYTES);
   const apiKey = String(options.apiKey ?? process.env.UPLOAD_API_KEY ?? '').trim();
+  const viewUser = String(options.viewUser ?? process.env.VIEW_USER ?? 'viewer').trim() || 'viewer';
+  const viewPassword = String(options.viewPassword ?? process.env.VIEW_PASSWORD ?? '').trim();
+  const viewerEnabled = viewPassword.length > 0;
 
   async function authorized(req) {
     if (!apiKey) return true;
@@ -95,6 +120,183 @@ export function createUploadServer(options = {}) {
       : '';
     const provided = typeof uploadKey === 'string' ? uploadKey.trim() : bearer;
     return provided.length > 0 && constantTimeEqual(provided, apiKey);
+  }
+
+  function viewerAuthorized(req) {
+    if (!viewerEnabled) return false;
+    const authorization = req.headers.authorization;
+    if (typeof authorization !== 'string' || !authorization.toLowerCase().startsWith('basic ')) {
+      return false;
+    }
+    let decoded;
+    try {
+      decoded = Buffer.from(authorization.slice(6).trim(), 'base64').toString('utf8');
+    } catch {
+      return false;
+    }
+    const separator = decoded.indexOf(':');
+    if (separator < 0) return false;
+    const providedUser = decoded.slice(0, separator);
+    const providedPassword = decoded.slice(separator + 1);
+    return constantTimeEqual(providedUser, viewUser)
+      && constantTimeEqual(providedPassword, viewPassword);
+  }
+
+  function sendViewerChallenge(res) {
+    return sendJson(
+      res,
+      401,
+      { ok: false, error: 'authentication_required' },
+      { 'WWW-Authenticate': 'Basic realm="Fuel Records", charset="UTF-8"' },
+    );
+  }
+
+  async function readRecordMetadata() {
+    const metadata = new Map();
+    try {
+      const raw = await fs.readFile(path.join(uploadDir, 'records.jsonl'), 'utf8');
+      for (const line of raw.split('\n')) {
+        if (!line.trim()) continue;
+        try {
+          const record = JSON.parse(line);
+          if (record && typeof record.storedName === 'string') {
+            metadata.set(record.storedName, record);
+          }
+        } catch {
+          // Ignore a partially written metadata line.
+        }
+      }
+    } catch (error) {
+      if (error?.code !== 'ENOENT') {
+        console.warn('[viewer] failed to read metadata', error);
+      }
+    }
+    return metadata;
+  }
+
+  async function handleViewer(req, res) {
+    if (!viewerEnabled) {
+      return sendJson(res, 404, { ok: false, error: 'viewer_not_configured' });
+    }
+    if (!viewerAuthorized(req)) {
+      return sendViewerChallenge(res);
+    }
+
+    const metadata = await readRecordMetadata();
+    const entries = await fs.readdir(uploadDir, { withFileTypes: true });
+    const rows = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !/^[A-Za-z0-9._-]+\.pdf$/.test(entry.name)) continue;
+      const stat = await fs.stat(path.join(uploadDir, entry.name));
+      const record = metadata.get(entry.name);
+      rows.push({
+        storedName: entry.name,
+        fileName: sanitizeFileName(record?.fileName, entry.name),
+        bytes: stat.size,
+        receivedAt: record?.receivedAt ?? stat.mtime.toISOString(),
+      });
+    }
+    rows.sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+
+    const rowsHtml = rows.map((row) => {
+      const href = `/files/${encodeURIComponent(row.storedName)}`;
+      return `
+        <li>
+          <div class="file-main">
+            <strong>${escapeHtml(row.fileName)}</strong>
+            <span>${formatBytes(row.bytes)} · ${escapeHtml(formatDisplayTime(row.receivedAt))}</span>
+          </div>
+          <div class="actions">
+            <a href="${href}" target="_blank" rel="noopener">查看</a>
+            <a href="${href}?download=1">下载</a>
+          </div>
+        </li>`;
+    }).join('');
+
+    const html = `<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>换油记录 PDF</title>
+  <style>
+    body { margin: 0; background: #f3f5f8; color: #1f2d3d; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    main { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
+    h1 { margin: 0 0 8px; font-size: 26px; }
+    .hint { margin: 0 0 20px; color: #5c7893; font-size: 14px; }
+    ul { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #dce4ee; border-radius: 10px; overflow: hidden; }
+    li { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 18px; border-bottom: 1px solid #edf1f6; }
+    li:last-child { border-bottom: none; }
+    .file-main { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .file-main strong { overflow-wrap: anywhere; font-size: 16px; }
+    .file-main span { color: #7c8fa3; font-size: 13px; }
+    .actions { display: flex; gap: 12px; flex: none; }
+    .actions a { display: inline-flex; align-items: center; justify-content: center; min-width: 56px; min-height: 38px; padding: 0 12px; border-radius: 7px; background: #1677ff; color: #fff; text-decoration: none; font-size: 14px; }
+    .actions a:last-child { background: #eef6ff; color: #1677ff; }
+    .empty { padding: 24px; background: #fff; border: 1px solid #dce4ee; border-radius: 10px; color: #7c8fa3; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>换油记录 PDF</h1>
+    <p class="hint">共 ${rows.length} 份文件，仅通过此查看口令访问。</p>
+    ${rows.length > 0 ? `<ul>${rowsHtml}</ul>` : '<div class="empty">暂无上传的 PDF 记录</div>'}
+  </main>
+</body>
+</html>`;
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Content-Length': Buffer.byteLength(html),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+    });
+    res.end(html);
+  }
+
+  async function handleViewerFile(req, res, url) {
+    if (!viewerEnabled) {
+      return sendJson(res, 404, { ok: false, error: 'viewer_not_configured' });
+    }
+    if (!viewerAuthorized(req)) {
+      return sendViewerChallenge(res);
+    }
+
+    const requestedName = safeDecode(url.pathname.slice('/files/'.length));
+    if (
+      !requestedName
+      || path.basename(requestedName) !== requestedName
+      || !/^[A-Za-z0-9._-]+\.pdf$/.test(requestedName)
+    ) {
+      return sendJson(res, 400, { ok: false, error: 'invalid_file_name' });
+    }
+
+    const filePath = path.join(uploadDir, requestedName);
+    let stat;
+    try {
+      stat = await fs.stat(filePath);
+    } catch {
+      return sendJson(res, 404, { ok: false, error: 'not_found' });
+    }
+    if (!stat.isFile()) {
+      return sendJson(res, 404, { ok: false, error: 'not_found' });
+    }
+
+    const metadata = await readRecordMetadata();
+    const originalName = sanitizeFileName(metadata.get(requestedName)?.fileName, requestedName);
+    const download = url.searchParams.get('download') === '1';
+    const asciiFallback = requestedName.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_');
+    const disposition = `${download ? 'attachment' : 'inline'}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(originalName)}`;
+    const body = await fs.readFile(filePath);
+    res.writeHead(200, {
+      'Content-Type': 'application/pdf',
+      'Content-Length': body.length,
+      'Content-Disposition': disposition,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(body);
   }
 
   async function handleUpload(req, res) {
@@ -172,7 +374,8 @@ export function createUploadServer(options = {}) {
   return http.createServer(async (req, res) => {
     try {
       const method = req.method ?? 'GET';
-      const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const pathname = url.pathname;
 
       if (method === 'GET' && pathname === '/health') {
         return sendJson(res, 200, {
@@ -180,8 +383,17 @@ export function createUploadServer(options = {}) {
           service: 'fuel-upload',
           maxUploadBytes,
           authRequired: apiKey.length > 0,
+          viewerEnabled,
           time: new Date().toISOString(),
         });
+      }
+
+      if (pathname === '/' || pathname.startsWith('/files/')) {
+        if (method !== 'GET') {
+          return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'GET' });
+        }
+        if (pathname === '/') return await handleViewer(req, res);
+        return await handleViewerFile(req, res, url);
       }
 
       if (pathname === '/api/records') {
