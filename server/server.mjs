@@ -111,6 +111,13 @@ export function createUploadServer(options = {}) {
   const viewUser = String(options.viewUser ?? process.env.VIEW_USER ?? 'viewer').trim() || 'viewer';
   const viewPassword = String(options.viewPassword ?? process.env.VIEW_PASSWORD ?? '').trim();
   const viewerEnabled = viewPassword.length > 0;
+  const webDataPath = path.join(uploadDir, 'web-data.json');
+  const webDataCors = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Access-Control-Max-Age': '600',
+  };
 
   async function authorized(req) {
     if (!apiKey) return true;
@@ -372,6 +379,104 @@ export function createUploadServer(options = {}) {
     });
   }
 
+  /**
+   * 网页端唯一的一份数据。网页打开时读取，每次改动覆盖写入。
+   * 不提供查看页，也不要求密钥，数据文件位于上传目录，但查看页只识别 .pdf，不会列出它。
+   */
+  async function handleWebData(req, res, method) {
+    if (method === 'OPTIONS') {
+      res.writeHead(204, {
+        ...webDataCors,
+        'Cache-Control': 'no-store',
+      });
+      res.end();
+      return;
+    }
+
+    if (method === 'GET') {
+      try {
+        const data = await fs.readFile(webDataPath);
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': data.length,
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          ...webDataCors,
+        });
+        res.end(data);
+      } catch (error) {
+        if (error?.code === 'ENOENT') {
+          res.writeHead(204, {
+            ...webDataCors,
+            'Cache-Control': 'no-store',
+          });
+          res.end();
+          return;
+        }
+        throw error;
+      }
+      return;
+    }
+
+    if (method !== 'PUT') {
+      return sendJson(
+        res,
+        405,
+        { ok: false, error: 'method_not_allowed' },
+        { ...webDataCors, Allow: 'GET, PUT, OPTIONS' },
+      );
+    }
+
+    const contentLength = Number.parseInt(String(req.headers['content-length'] ?? ''), 10);
+    if (Number.isFinite(contentLength) && contentLength > maxUploadBytes) {
+      req.resume();
+      return sendJson(
+        res,
+        413,
+        { ok: false, error: 'data_too_large', maxBytes: maxUploadBytes },
+        webDataCors,
+      );
+    }
+
+    let body;
+    try {
+      body = await readBody(req, maxUploadBytes);
+    } catch (error) {
+      if (error?.code === 'TOO_LARGE') {
+        return sendJson(
+          res,
+          413,
+          { ok: false, error: 'data_too_large', maxBytes: maxUploadBytes },
+          webDataCors,
+        );
+      }
+      return sendJson(res, 400, { ok: false, error: 'invalid_request_body' }, webDataCors);
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(body.toString('utf8'));
+    } catch {
+      return sendJson(res, 400, { ok: false, error: 'invalid_json' }, webDataCors);
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return sendJson(res, 400, { ok: false, error: 'data_must_be_object' }, webDataCors);
+    }
+
+    const tempPath = path.join(uploadDir, `.web-data.${process.pid}.${Date.now()}.tmp`);
+    try {
+      await fs.writeFile(tempPath, body, { mode: 0o600 });
+      await fs.rename(tempPath, webDataPath);
+    } catch (error) {
+      await fs.rm(tempPath, { force: true }).catch(() => {});
+      throw error;
+    }
+
+    const savedAt = new Date().toISOString();
+    console.log(`[web-data] ${savedAt} saved bytes=${body.length}`);
+    return sendJson(res, 200, { ok: true, savedAt, bytes: body.length }, webDataCors);
+  }
+
   return http.createServer(async (req, res) => {
     try {
       const method = req.method ?? 'GET';
@@ -402,6 +507,10 @@ export function createUploadServer(options = {}) {
           return sendJson(res, 405, { ok: false, error: 'method_not_allowed' }, { Allow: 'POST' });
         }
         return await handleUpload(req, res);
+      }
+
+      if (pathname === '/api/web-data') {
+        return await handleWebData(req, res, method);
       }
 
       return sendJson(res, 404, { ok: false, error: 'not_found' });

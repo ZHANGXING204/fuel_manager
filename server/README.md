@@ -4,6 +4,8 @@
 
 - `GET /health`：健康检查
 - `POST /api/records`：接收 PDF 原始请求体
+- `GET /api/web-data`：读取网站唯一一份数据（没有时返回 204）
+- `PUT /api/web-data`：用请求体中的 JSON 覆盖网站数据
 - `GET /`：带共享口令的 PDF 查看页
 - `GET /files/<stored-name>`：带共享口令的 PDF 查看/下载
 
@@ -28,6 +30,19 @@ X-File-Name: <URL 编码后的 PDF 文件名>
 查看页使用 HTTP Basic Auth，账号固定为 `viewer`，口令来自 `/etc/fuel-upload.env`
 中的 `VIEW_PASSWORD`。浏览器打开 `http://182.92.89.180:3000/` 后输入账号口令即可
 查看列表、在线打开和下载 PDF。别人只需要这个共享口令，不需要阿里云账号。
+
+## 网页数据（单份覆盖）
+
+网页端不使用浏览器本地数据作为唯一存档，而是只保留服务器上的一份：
+
+- 读写接口：`GET /api/web-data` / `PUT /api/web-data`
+- 数据文件：`/opt/fuel-upload/uploads/web-data.json`
+- 网页打开时读取这一份数据，之后每次修改自动覆盖写入；
+- 没有单独的查看页，不区分账号、船舶或多份历史；任何打开网页的人看到的是同一份数据；
+- 该接口不需要上传密钥，且允许跨域读写；它不会出现在 PDF 查看页的文件列表里。
+
+网页端通过 `http://182.92.89.180:3000/api/web-data` 访问该接口（网页代码里的
+`WEB_DATA_API` 常量；如需调整地址可以在页面加载前设置 `window.FUEL_WEB_DATA_API`）。
 
 ## Ubuntu 部署
 
@@ -82,7 +97,7 @@ curl -fsSL https://cdn.jsdelivr.net/gh/ZHANGXING204/fuel_manager@main/server/ins
 bash /tmp/install-web.sh
 ```
 
-部署完成后访问 `http://182.92.89.180/`。网页演示版的数据仍保存在访问者浏览器本地，
+部署完成后访问 `http://182.92.89.180/`。网页数据由上面 `/api/web-data` 接口统一保存，
 不会自动读取 App 上传到服务器的 PDF。
 
 ## 本机运行
@@ -99,4 +114,5 @@ node server/server.mjs
 - 服务以独立的 `fuelupload` 低权限用户运行，脚本带有 systemd 基础隔离。
 - 查看页有共享口令；但上传接口目前未开启鉴权，对外提供前建议设置
   `UPLOAD_API_KEY`，并在 App 中发送 `X-Upload-Key`。
+- `/api/web-data` 按当前需求故意不做鉴权：任何拿到网站地址的人都能读取并覆盖这唯一一份数据。
 - 当前使用 HTTP 3000 端口；正式生产建议绑定域名并配置 HTTPS。

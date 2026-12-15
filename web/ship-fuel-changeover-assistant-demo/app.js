@@ -120,88 +120,199 @@ function checksFor(nodeIndex) {
 
 const app = document.getElementById('app');
 let state;
+const WEB_DATA_API = (typeof window !== 'undefined' && window.FUEL_WEB_DATA_API)
+  || 'http://182.92.89.180:3000/api/web-data';
+let serverSyncReady = false;
+let serverSaveTimer = null;
+let serverSyncInFlight = false;
+let serverSyncQueued = false;
+
+/** 把本地旧存档或服务器数据统一升级成当前结构。 */
+function normalizeLoadedState(parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return seed();
+  parsed.tab = parsed.tab === 'settings' ? 'settings' : 'home';
+  parsed.stack = Array.isArray(parsed.stack) ? parsed.stack : [];
+  parsed.dialog = null;
+  parsed.savedSheets = parsed.savedSheets && typeof parsed.savedSheets === 'object' ? parsed.savedSheets : {};
+  parsed.extraQuestions = parsed.extraQuestions && typeof parsed.extraQuestions === 'object'
+    ? parsed.extraQuestions
+    : {};
+  // 设备清单以当前模板为准，只把用户填过的值覆盖上去，
+  // 这样模板新增的设备或改过的名称/单位能出现在已保存的会话里。
+  // 名称、单位、设定值字段名属于模板定义，不能让旧存档覆盖。
+  const savedEquip = Array.isArray(parsed.equipment) ? parsed.equipment : [];
+  const savedById = new Map(savedEquip.map((row) => [row.id, row]));
+  parsed.equipment = blankEquipment().map((row) => {
+    const saved = savedById.get(row.id);
+    if (!saved) return row;
+    return {
+      ...row,
+      installed: saved.installed !== false,
+      spec: String(saved.spec ?? '').trim(),
+      setpoint: String(saved.setpoint ?? '').trim(),
+      temperatureSetpoint: String(saved.temperatureSetpoint ?? '').trim(),
+      pressureSetpoint: String(saved.pressureSetpoint ?? '').trim(),
+      viscositySetpoint: String(saved.viscositySetpoint ?? '').trim(),
+      status: saved.status === '正常' ? '正常' : '异常',
+      lastService: String(saved.lastService ?? '').trim(),
+      remark: String(saved.remark ?? '').trim(),
+    };
+  });
+  if (parsed.vessel && typeof parsed.vessel === 'object') {
+    const vessel = { ...parsed.vessel };
+    if (!vessel.shipLength && !vessel.shipBreadth && !vessel.shipDepth && vessel.dimensions) {
+      const parts = String(vessel.dimensions)
+        .split(/[\/×xX,，\s]+/)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      vessel.shipLength = parts[0] || '';
+      vessel.shipBreadth = parts[1] || '';
+      vessel.shipDepth = parts[2] || '';
+    }
+    if (vessel.engineForm === '其他') vessel.engineForm = '';
+    delete vessel.dimensions;
+    delete vessel.asternResponseTime;
+    parsed.vessel = vessel;
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed.extraQuestions, 'autoSwitchBack')) {
+    const valve = parsed.equipment.find((row) => row.id === 'valve');
+    if (valve) valve.installed = parsed.extraQuestions.autoSwitchBack === true;
+    delete parsed.extraQuestions.autoSwitchBack;
+  }
+  // 旧版本（含预置演示数据）一律丢弃，回到空白初始状态
+  if (parsed.demoVersion !== 6) return seed();
+  return parsed;
+}
 
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      parsed.tab = parsed.tab === 'settings' ? 'settings' : 'home';
-      parsed.stack = Array.isArray(parsed.stack) ? parsed.stack : [];
-      parsed.dialog = null;
-      parsed.savedSheets = parsed.savedSheets && typeof parsed.savedSheets === 'object' ? parsed.savedSheets : {};
-      parsed.extraQuestions = parsed.extraQuestions && typeof parsed.extraQuestions === 'object'
-        ? parsed.extraQuestions
-        : {};
-      // 设备清单以当前模板为准，只把用户填过的值覆盖上去，
-      // 这样模板新增的设备或改过的名称/单位能出现在已保存的会话里。
-      // 名称、单位、设定值字段名属于模板定义，不能让旧存档覆盖。
-      const savedEquip = Array.isArray(parsed.equipment) ? parsed.equipment : [];
-      const savedById = new Map(savedEquip.map((row) => [row.id, row]));
-      parsed.equipment = blankEquipment().map((row) => {
-        const saved = savedById.get(row.id);
-        if (!saved) return row;
-        return {
-          ...row,
-          installed: saved.installed !== false,
-          spec: String(saved.spec ?? '').trim(),
-          setpoint: String(saved.setpoint ?? '').trim(),
-          temperatureSetpoint: String(saved.temperatureSetpoint ?? '').trim(),
-          pressureSetpoint: String(saved.pressureSetpoint ?? '').trim(),
-          viscositySetpoint: String(saved.viscositySetpoint ?? '').trim(),
-          status: saved.status === '正常' ? '正常' : '异常',
-          lastService: String(saved.lastService ?? '').trim(),
-          remark: String(saved.remark ?? '').trim(),
-        };
-      });
-      if (parsed.vessel && typeof parsed.vessel === 'object') {
-        const vessel = { ...parsed.vessel };
-        if (!vessel.shipLength && !vessel.shipBreadth && !vessel.shipDepth && vessel.dimensions) {
-          const parts = String(vessel.dimensions)
-            .split(/[\/×xX,，\s]+/)
-            .map((part) => part.trim())
-            .filter(Boolean);
-          vessel.shipLength = parts[0] || '';
-          vessel.shipBreadth = parts[1] || '';
-          vessel.shipDepth = parts[2] || '';
-        }
-        if (vessel.engineForm === '其他') vessel.engineForm = '';
-        delete vessel.dimensions;
-        delete vessel.asternResponseTime;
-        parsed.vessel = vessel;
-      }
-      if (Object.prototype.hasOwnProperty.call(parsed.extraQuestions, 'autoSwitchBack')) {
-        const valve = parsed.equipment.find((row) => row.id === 'valve');
-        if (valve) valve.installed = parsed.extraQuestions.autoSwitchBack === true;
-        delete parsed.extraQuestions.autoSwitchBack;
-      }
-      // 旧版本（含预置演示数据）一律丢弃，回到空白初始状态
-      if (parsed.demoVersion !== 6) return seed();
-      return parsed;
-    }
+    if (raw) return normalizeLoadedState(JSON.parse(raw));
   } catch { /* empty store */ }
   return seed();
 }
 
-function save() {
+/** 生成可持久化的状态；服务器版本包含 BDN 照片，本地版本单独存照片。 */
+function snapshotState(includeBdn = false) {
   const bdn = state.session?.bdnPhoto || '';
-  const session = state.session ? { ...state.session, bdnPhoto: '' } : null;
+  const session = state.session ? { ...state.session, bdnPhoto: includeBdn ? bdn : '' } : null;
   const { dialog, nodeDraft, fuelDraft, riskNode, missingTouched, ...rest } = state;
-  localStorage.setItem(KEY, JSON.stringify({
+  return {
     ...rest,
     session,
     dialog: null,
-  }));
+  };
+}
+
+function writeLocalState() {
+  const bdn = state.session?.bdnPhoto || '';
+  localStorage.setItem(KEY, JSON.stringify(snapshotState(false)));
   if (bdn) localStorage.setItem(KEY + ':bdn', bdn);
   else localStorage.removeItem(KEY + ':bdn');
   // 合格证扫描入口已移除：顺手清掉旧版本留下的样张缓存，避免继续占用配额。
   localStorage.removeItem(KEY + ':cert');
 }
 
+function save() {
+  writeLocalState();
+  scheduleServerSave();
+}
+
 function hydrate() {
   if (state.session) {
     state.session.bdnPhoto = localStorage.getItem(KEY + ':bdn') || state.session.bdnPhoto || '';
   }
+}
+
+function canSyncWithServer() {
+  return typeof window !== 'undefined' && typeof window.fetch === 'function';
+}
+
+/** 页面改动后延迟提交，连续操作只保留最后一次；服务器只存这一份数据。 */
+function scheduleServerSave(delay = 600) {
+  if (!serverSyncReady || !canSyncWithServer()) return;
+  if (serverSaveTimer) clearTimeout(serverSaveTimer);
+  serverSaveTimer = setTimeout(() => {
+    serverSaveTimer = null;
+    void pushServerState();
+  }, delay);
+}
+
+async function pushServerState() {
+  if (!serverSyncReady || !canSyncWithServer()) return;
+  if (serverSyncInFlight) {
+    serverSyncQueued = true;
+    return;
+  }
+  serverSyncInFlight = true;
+  try {
+    const response = await window.fetch(WEB_DATA_API, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(snapshotState(true)),
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    console.warn('[web-data] save failed', error);
+    if (serverSyncReady) scheduleServerSave(3000);
+  } finally {
+    serverSyncInFlight = false;
+    if (serverSyncQueued) {
+      serverSyncQueued = false;
+      scheduleServerSave(0);
+    }
+  }
+}
+
+async function fetchServerState() {
+  if (!canSyncWithServer()) return { found: false };
+  let controller = null;
+  let timeout = null;
+  if (typeof AbortController === 'function') {
+    controller = new AbortController();
+    timeout = setTimeout(() => controller.abort(), 5000);
+  }
+  try {
+    const response = await window.fetch(WEB_DATA_API, {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller?.signal,
+    });
+    if (response.status === 204 || response.status === 404) return { found: false };
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    return { found: true, data };
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
+async function boot() {
+  state = load();
+  hydrate();
+  if (!canSyncWithServer()) {
+    render();
+    return;
+  }
+  if (app) {
+    app.innerHTML = '<div class="frame"><section class="card"><p>正在读取服务器数据…</p></section></div>';
+  }
+  let loadedRemote = false;
+  try {
+    const remote = await fetchServerState();
+    if (remote.found) {
+      state = normalizeLoadedState(remote.data);
+      writeLocalState();
+      loadedRemote = true;
+    }
+  } catch (error) {
+    console.warn('[web-data] load failed', error);
+  }
+  serverSyncReady = true;
+  render();
+  // 服务器还没有数据时，把当前浏览器里的旧数据补上去。
+  if (!loadedRemote) scheduleServerSave(0);
 }
 
 function seed() {
@@ -2594,6 +2705,8 @@ function runDialog(index) {
 }
 
 
-state = load();
-hydrate();
-render();
+boot().catch((error) => {
+  console.error('[boot] failed', error);
+  serverSyncReady = true;
+  render();
+});
