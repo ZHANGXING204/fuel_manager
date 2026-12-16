@@ -196,7 +196,7 @@ export default function HomeProgressMonitor() {
       if (
         session
         && inspection
-        && isInspectionComplete(inspection, !!session.bdnPhotoUri, nodeIndex === 0)
+        && isInspectionComplete(inspection, !!session.bdnPhotoUri, session)
         && !isPreviousRiskAnswerMissing(session, name)
       ) {
         riskRank = assessNodeRiskDisplay(session, name)?.rank ?? null;

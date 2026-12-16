@@ -65,7 +65,7 @@ const EQUIPMENT_TEMPLATE = [
   ['fine-filter', '细滤器', 'MPa', '压差', true, '', ''],
   ['viscosity', '黏度控制器', 'cSt', '黏度', false, '是否有燃油黏度控制', 'viscosityControl'],
   ['piping', '供回油管路', '', '', false, '', ''],
-  ['valve', '三通阀', '℃', '切换温度', true, '是否可以自动切换回原燃油', 'autoSwitchBack'],
+  ['valve', '三通阀', '℃', '切换温度', true, '是否有自动燃油转换控制系统', 'autoChangeover'],
   ['sensor', '温度/压力/黏度传感器', '', '', false, '是否有燃油压力监测', 'pressureMonitor'],
   ['engine-speed', '主机转速参考', 'rpm', '额定转速', true, '', ''],
   ['engine-pump', '主机高压油泵', 'MPa', '出口压力', true, '', ''],
@@ -79,11 +79,10 @@ const DATA_SOURCES = ['自动采集', '仪表实测', '人工记录', '估算', 
 
 /**
  * 自动化能力清单。
- * 前两项能对应到具体设备（答案取自「本船是否有该设备」），
- * 末尾两项没有对应设备，单独在设备配置页末尾询问。
+ * 能对应到具体设备的问题（答案取自「本船是否有该设备」），
+ * 没有对应设备的问题单独在设备配置页末尾询问。
  */
 const EXTRA_FUEL_QUESTIONS = [
-  ['autoChangeover', '是否有自动燃油转换控制系统'],
   ['autoTempControl', '是否有自动温控'],
 ];
 
@@ -98,8 +97,8 @@ const CHECKS = [
   { key: 'b2', equipment: '沉淀柜', item: '是否有大量沉淀', options: ['无', '有'] },
   { key: 'a2', equipment: '分油机', item: '是否堵塞或跑油', options: ['正常', '故障'] },
   { key: 'a3', equipment: '日用柜', item: '出口温度', unit: '℃', numeric: true, deviation: true },
-  { key: 'a20', equipment: '三通阀', item: '温度（是否在合适温度下操作）', unit: '℃', numeric: true, deviation: true, firstOnly: true },
-  { key: 'a21', equipment: '三通阀', item: '转换速度', options: ['缓慢', '一般', '较快'], firstOnly: true },
+  { key: 'a20', equipment: '三通阀', item: '温度（是否在合适温度下操作）', unit: '℃', numeric: true, deviation: true },
+  { key: 'a21', equipment: '三通阀', item: '转换速度', options: ['缓慢', '一般', '较快'] },
   { key: 'a4', equipment: '滤器', item: '是否堵塞（压差过高）', options: ['正常', '堵塞'] },
   { key: 'a10', equipment: '供应泵', item: '压力', unit: 'MPa', numeric: true, deviation: true },
   { key: 'a11', equipment: '循环泵', item: '压力', unit: 'MPa', numeric: true, deviation: true },
@@ -108,17 +107,21 @@ const CHECKS = [
   { key: 'a5', equipment: '精滤器', item: '是否堵塞', options: ['是', '否'] },
   { key: 'a6', equipment: '高压泵', item: '是否故障', options: ['正常', '异常'] },
   { key: 'a7', equipment: '主机', item: '排气温度（即使一缸有问题也要记录）', options: ['正常', '不正常'] },
-  {
-    key: 'a8', equipment: '主机', item: '转速', unit: 'r/min', numeric: true, plain: true,
-    referenceFrom: 'engine-speed', measuredLabel: '实际转速', referenceLabel: '设定转速',
-  },
-  { key: 'a9', equipment: '主机', item: '负荷（浮动5%为异常）', options: ['正常', '异常'] },
+  { key: 'a8', equipment: '主机', item: '实际转速（浮动超过5%为异常）', options: ['正常', '异常'] },
+  { key: 'a9', equipment: '主机', item: '负荷（浮动超过5%为异常）', options: ['正常', '异常'] },
   { key: 'a19', equipment: '传感器', item: '温度/压力/黏度/压差是否报警', options: ['正常', '报警'] },
 ];
 
-/** 第一阶段（换油前）才判定的三通阀项。 */
-function checksFor(nodeIndex) {
-  return CHECKS.filter((item) => !item.firstOnly || nodeIndex === 0);
+/** 按设备配置筛选本船需要检查的项目。 */
+function checksFor(session = (typeof state !== 'undefined' ? state.session : null)) {
+  const checklist = session?.fuelSystem?.checklist;
+  const valveVisible = checklist?.autoChangeover === false;
+  const heaterVisible = checklist?.autoTempControl !== true;
+  return CHECKS.filter((item) => {
+    if ((item.key === 'a20' || item.key === 'a21') && !valveVisible) return false;
+    if ((item.key === 'a12' || item.key === 'a22') && !heaterVisible) return false;
+    return true;
+  });
 }
 
 const app = document.getElementById('app');
@@ -177,14 +180,54 @@ function normalizeLoadedState(parsed) {
     delete vessel.asternResponseTime;
     parsed.vessel = vessel;
   }
-  if (Object.prototype.hasOwnProperty.call(parsed.extraQuestions, 'autoSwitchBack')) {
+  // 三通阀改由“是否有自动燃油转换控制系统”控制；旧版本单独存的
+  // autoChangeover / autoSwitchBack 答案一次性迁移到三通阀的 installed。
+  {
+    const hasChangeover = typeof parsed.extraQuestions.autoChangeover === 'boolean';
+    const hasSwitchBack = typeof parsed.extraQuestions.autoSwitchBack === 'boolean';
     const valve = parsed.equipment.find((row) => row.id === 'valve');
-    if (valve) valve.installed = parsed.extraQuestions.autoSwitchBack === true;
-    delete parsed.extraQuestions.autoSwitchBack;
+    if (valve && hasChangeover) valve.installed = parsed.extraQuestions.autoChangeover === true;
+    else if (valve && hasSwitchBack) valve.installed = parsed.extraQuestions.autoSwitchBack === true;
+    if (hasChangeover || hasSwitchBack) {
+      delete parsed.extraQuestions.autoChangeover;
+      delete parsed.extraQuestions.autoSwitchBack;
+    }
   }
   // 旧版本（含预置演示数据）一律丢弃，回到空白初始状态
   if (parsed.demoVersion !== 6) return seed();
+  // 旧版本主机实际转速是数值项，改成“正常/异常”选项时按 ±5% 推导。
+  const migrateSessionInspections = (session) => {
+    if (!session || typeof session !== 'object' || !session.inspections
+      || typeof session.inspections !== 'object') return;
+    Object.keys(session.inspections).forEach((name) => {
+      session.inspections[name] = migrateInspectionA8(session.inspections[name]);
+    });
+  };
+  migrateSessionInspections(parsed.session);
+  if (Array.isArray(parsed.history)) {
+    parsed.history.forEach((record) => migrateSessionInspections(record?.session));
+  }
   return parsed;
+}
+
+/** 旧版本的主机实际转速是数值项，改成“正常/异常”选项时按 ±5% 推导。 */
+function migrateInspectionA8(inspection) {
+  if (!inspection || typeof inspection !== 'object') return inspection;
+  const choiceValues = { ...(inspection.choiceValues || {}) };
+  const flags = { ...(inspection.flags || {}) };
+  const choice = String(choiceValues.a8 || '').trim();
+  if (choice === '正常' || choice === '异常') {
+    flags.a8 = choice === '异常';
+  } else {
+    const actual = parseNumericInput(inspection.numericValues?.a8);
+    const reference = parseNumericInput(inspection.referenceValues?.a8);
+    if (actual !== null && reference !== null && reference > 0) {
+      const abnormal = Math.abs(actual - reference) / reference * 100 - 5 > 1e-9;
+      choiceValues.a8 = abnormal ? '异常' : '正常';
+      flags.a8 = abnormal;
+    }
+  }
+  return { ...inspection, choiceValues, flags };
 }
 
 function load() {
@@ -649,9 +692,9 @@ function applyChoice(inspection, item, option) {
   return next;
 }
 
-function inspectionComplete(inspection, bdnFilled, nodeIndex = 0) {
+function inspectionComplete(inspection, bdnFilled, session = (typeof state !== 'undefined' ? state.session : null)) {
   if (!inspection || !bdnFilled) return false;
-  return checksFor(nodeIndex).every((item) => {
+  return checksFor(session).every((item) => {
     // 偏差项只要求填实测值，是否偏离由公式算
     if (item.deviation) {
       return (inspection.numericValues[item.key] || '').trim() !== '';
@@ -670,7 +713,7 @@ function nodeDone(index, session = state.session) {
   if (!session?.keyNodes) return false;
   const name = session.keyNodes.names[index];
   return !!session.inspectionCompletedAt?.[name]
-    && inspectionComplete(session.inspections?.[name], !!session.bdnPhoto, index);
+    && inspectionComplete(session.inspections?.[name], !!session.bdnPhoto, session);
 }
 
 function firstOpenNode(session = state.session) {
@@ -700,16 +743,22 @@ const RISK_META = {
   a19: { equipment: '传感器', title: '传感器报警', advice: '先确认是不是误报警。报警属实则尽快查明原因，必要时停止加热。' },
 };
 
-/** 本节点计入风险的异常项。三通阀只在第一个节点计入。 */
-function riskFactorsOf(inspection, nodeIndex) {
+/** 本节点计入风险的异常项。三通阀、加热器项是否计入由设备配置决定。 */
+function riskFactorsOf(inspection, session = (typeof state !== 'undefined' ? state.session : null)) {
   if (!inspection) return [];
+  const checklist = session?.fuelSystem?.checklist;
+  const valveVisible = checklist?.autoChangeover === false;
+  const heaterVisible = checklist?.autoTempControl !== true;
   const triggered = [];
   if (inspection.flags?.b1 === false) triggered.push('b1');
   ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a19']
-    .forEach((key) => { if (itemHit(inspection, key)) triggered.push(key); });
-  if (nodeIndex === 0 && inspection.flags?.a20 === false) triggered.push('a20');
-  if (nodeIndex === 0 && inspection.flags?.a21 === true) triggered.push('a21');
-  if (inspection.flags?.a22 === false) triggered.push('a22');
+    .forEach((key) => {
+      if (key === 'a12' && !heaterVisible) return;
+      if (itemHit(inspection, key)) triggered.push(key);
+    });
+  if (valveVisible && inspection.flags?.a20 === false) triggered.push('a20');
+  if (valveVisible && inspection.flags?.a21 === true) triggered.push('a21');
+  if (heaterVisible && inspection.flags?.a22 === false) triggered.push('a22');
   return triggered.map((key) => {
     const meta = RISK_META[key] || { equipment: '', title: key, advice: '' };
     const recorded = inspection.numericValues?.[key] || inspection.choiceValues?.[key];
@@ -744,16 +793,22 @@ function riskOf(inspection, nodeName, session = state.session) {
   // 直接小数相加会出现 0.1+0.3+0.1=0.5000000000000001，把 R=0.5 的高风险错判成中风险。
   const penalties = [1, 1, 1, 3, 5, 5, 5, 5, 1, 1, 1];
   const keys = ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12'];
+  const checklist = session?.fuelSystem?.checklist;
+  const valveVisible = checklist?.autoChangeover === false;
+  const heaterVisible = checklist?.autoTempControl !== true;
   let tenths = 10;
-  keys.forEach((key, i) => { if (itemHit(inspection, key)) tenths -= penalties[i]; });
-  if (nodeIndex === 0 && inspection.flags?.a20 === false) tenths -= 1;
-  if (nodeIndex === 0 && inspection.flags?.a21 === true) tenths -= 1;
-  if (inspection.flags?.a22 === false) tenths -= 1;
+  keys.forEach((key, i) => {
+    if (key === 'a12' && !heaterVisible) return;
+    if (itemHit(inspection, key)) tenths -= penalties[i];
+  });
+  if (valveVisible && inspection.flags?.a20 === false) tenths -= 1;
+  if (valveVisible && inspection.flags?.a21 === true) tenths -= 1;
+  if (heaterVisible && inspection.flags?.a22 === false) tenths -= 1;
   if (itemHit(inspection, 'a19')) tenths -= 1;
   const b1 = inspection.flags?.b1 === false ? 0 : 1;
   const b2 = previousFault === '未解决' ? 0 : 1;
   const score = (tenths / 10) * b1 * b2;
-  const factors = riskFactorsOf(inspection, nodeIndex);
+  const factors = riskFactorsOf(inspection, session);
   const sourceValue = session?.stageRecords?.[nodeName]?.dataSource;
   const missing = Array.isArray(sourceValue) ? sourceValue.includes('缺失') : sourceValue === '缺失';
   let rank = score >= 1 ? 'low' : score <= 0.5 ? 'high' : 'medium';
@@ -792,11 +847,11 @@ function previousFaultOf(session, nodeIndex) {
   const names = session?.keyNodes?.names || [];
   const previous = session.inspections?.[names[nodeIndex - 1]];
   if (!previous) return '无';
-  const previousKeys = riskFactorsOf(previous, nodeIndex - 1).map((factor) => factor.key);
+  const previousKeys = riskFactorsOf(previous, session).map((factor) => factor.key);
   if (previousKeys.length === 0) return '无';
   const current = session.inspections?.[names[nodeIndex]];
   if (!current) return '未解决';
-  const currentKeys = new Set(riskFactorsOf(current, nodeIndex).map((factor) => factor.key));
+  const currentKeys = new Set(riskFactorsOf(current, session).map((factor) => factor.key));
   return previousKeys.some((key) => currentKeys.has(key)) ? '未解决' : '已解决';
 }
 
@@ -1182,7 +1237,7 @@ function progressSteps() {
     const inspection = session?.inspections?.[name];
     let riskRank = null;
     if (session && inspection
-      && inspectionComplete(inspection, !!session.bdnPhoto, index)
+      && inspectionComplete(inspection, !!session.bdnPhoto, session)
       && !previousRiskAnswerMissing(session, index)) {
       const risk = displayRiskOf(inspection, name, session);
       riskRank = risk?.rank || null;
@@ -1343,6 +1398,7 @@ function equipmentView() {
   const locked = ctx.readOnly;
   const rows = state.equipment || [];
   const safety = preparationSafety();
+  const autoTemp = state.extraQuestions?.autoTempControl === true;
   return `
     ${header('机舱燃油+动力系统配置')}
     <p class="lede">填写本船已有设备的正常参数和当前状态。没有的设备留空。这些资料可以留存，亦可修改完善。</p>
@@ -1353,8 +1409,20 @@ function equipmentView() {
           ? `${row.setpointLabel}${row.unit ? `（${esc(row.unit)}）` : ''}`
           : '设定值';
         // 有自动化问题的设备先问「本船是否有」，选「否」就不展开填写区。
+        // 三通阀：有自动燃油转换控制系统时隐藏；加热器/冷却器：有自动温控时隐藏。
         const hasQuestion = !!row.question;
-        const expanded = !hasQuestion || row.installed;
+        const isValveRow = row.id === 'valve';
+        const isTempRow = row.id === 'heater' || row.id === 'cooler';
+        const expanded = isValveRow
+          ? row.installed === false
+          : isTempRow
+            ? !autoTemp
+            : !hasQuestion || row.installed;
+        const collapsedText = isValveRow
+          ? '已配备自动燃油转换控制系统，无需填写三通阀。'
+          : isTempRow
+            ? '已配备自动温控系统，无需填写。'
+            : '本船没有该设备，无需填写。';
         return `
         <div class="equipment-row${expanded ? '' : ' is-collapsed'}">
           <div class="equipment-name">${esc(row.name)}</div>
@@ -1387,7 +1455,7 @@ function equipmentView() {
             <div class="choice">
               ${['正常', '异常'].map((status) => `<button type="button" class="${row.status === status ? 'on' : ''}" data-equip-status="${esc(row.id)}" data-value="${status}" ${locked ? 'disabled' : ''}>${status}</button>`).join('')}
             </div>
-          </div>` : '<p class="equipment-skip">本船没有该设备，无需填写。</p>'}
+          </div>` : `<p class="equipment-skip">${collapsedText}</p>`}
         </div>
       `;
       }).join('')}
@@ -1541,7 +1609,7 @@ function checklistFromEquipment() {
     const row = list.find((item) => item.checklistKey === key);
     if (row) checklist[key] = row.installed !== false;
   });
-  // 没有对应设备的三个问题：取页面上单独选择的结果，未答视为「否」。
+  // 没有对应设备的问题：取页面上单独选择的结果，未答视为「否」。
   const extra = (typeof state !== 'undefined' && state?.extraQuestions) || {};
   EXTRA_FUEL_QUESTIONS.forEach(([key]) => {
     checklist[key] = extra[key] === true;
@@ -1597,7 +1665,7 @@ function inspectView() {
       </div>
       <p class="note">选择“是”并提交后，上一节点在应用内显示为正常/已解除；导出记录仍保留对应阶段的原始风险警告。选择“否”则上一节点保持原风险等级。</p>
     </section>` : '';
-  const items = checksFor(index);
+  const items = checksFor(session);
   const groups = [];
   items.forEach((item) => {
     const last = groups[groups.length - 1];
@@ -1608,7 +1676,7 @@ function inspectView() {
   const photoBlock = photo.startsWith('data:')
     ? `<img class="preview" alt="BDN" src="${photo}" />`
     : photo ? '<div class="drop">已保存 BDN 燃油照片</div>' : '<div class="drop">还没有照片</div>';
-  const checksComplete = inspectionComplete(inspection, !!photo, index);
+  const checksComplete = inspectionComplete(inspection, !!photo, session);
   const complete = checksComplete && !previousAnswerMissing;
   const assessment = complete ? riskOf(inspection, name, session) : null;
   // 硫含量判定：只看 BDN 识别到的硫含量，其余检测项不参与
@@ -1922,7 +1990,7 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
     const stage = session.stageRecords?.[name] || {};
     const inspection = session.inspections?.[name];
     // 与本地一致：检查项填完整才生成风险等级，未填完的不按正常处理
-    const risk = inspection && inspectionComplete(inspection, !!session.bdnPhoto, index)
+    const risk = inspection && inspectionComplete(inspection, !!session.bdnPhoto, session)
       ? riskOf(inspection, name, session)
       : null;
     const resolution = nodeRiskResolution(session, index, risk);
@@ -1958,7 +2026,7 @@ function buildProcessSheet(session, vessel, completedAt, savedAt) {
         {
           title: '本阶段设备检查记录',
           columns: ['设备', '检查项目', '记录'],
-          rows: checksFor(index).map((item) => [item.equipment, item.item, inspectionText(item, inspection)]),
+          rows: checksFor(session).map((item) => [item.equipment, item.item, inspectionText(item, inspection)]),
         },
       ],
       // 打印在阶段最末尾：保留本阶段原始风险警告，同时说明是否已被下一节点解除。
@@ -2305,6 +2373,7 @@ function bind() {
         ? mergeEquipmentFields(state.equipment || blankEquipment(), Object.fromEntries(new FormData(form).entries()))
         : state.equipment || blankEquipment();
       state.equipment = captured.map((row) => (row.id === id ? { ...row, installed } : row));
+      syncFuelSystem(state.session);
       save();
       render();
     });
@@ -2484,7 +2553,7 @@ function bind() {
     const name = state.session.keyNodes.names[index];
     if (!form) return name;
     let inspection = state.session.inspections[name] || blankInspection();
-    checksFor(index).filter((item) => item.numeric).forEach((item) => {
+    checksFor(state.session).filter((item) => item.numeric).forEach((item) => {
       const input = form.querySelector(`[name="num-${item.key}"]`);
       if (input) inspection.numericValues[item.key] = input.value.trim();
     });
@@ -2603,7 +2672,7 @@ function bind() {
     }
     let inspection = state.session.inspections[name] || blankInspection();
     // 偏差项缺正常值就没有判定依据，不能按正常放过去
-    const unresolved = checksFor(index)
+    const unresolved = checksFor(state.session)
       .filter((item) => item.deviation)
       .filter(
         (item) =>
@@ -2624,7 +2693,7 @@ function bind() {
       return;
     }
     save();
-    if (!inspectionComplete(inspection, !!state.session.bdnPhoto, index)) {
+    if (!inspectionComplete(inspection, !!state.session.bdnPhoto, state.session)) {
       showDialog({ title: '检查项目未完成', message: '请先留下 BDN 照片，并填完本节点的每一项。', buttons: [{ text: '知道了', action: 'close' }] });
       return;
     }

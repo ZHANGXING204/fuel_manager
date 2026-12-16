@@ -4,7 +4,7 @@ import { describeSulfur, judgeSulfur } from './fuel-compliance';
 import { FUEL_QUESTIONS, preparationSafety, type EquipmentRecord } from './equipment-catalog';
 import {
   assessNodeRisk,
-  EQUIPMENT_CHECK_ITEMS,
+  getSessionCheckItems,
   getNodeRiskResolution,
   isInspectionComplete,
   RISK_RANK_LABEL,
@@ -128,7 +128,7 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
   const stamp = (value: string) => formatDateTimeShort(value);
   const names = session.keyNodes?.names ?? [];
   const times = session.keyNodes?.times ?? [];
-  const checkItems = EQUIPMENT_CHECK_ITEMS.filter(
+  const checkItems = getSessionCheckItems(session).filter(
     (item) => !isFuelInfoItem(item.key, item.item),
   );
 
@@ -249,7 +249,7 @@ export function buildProcessSheet(input: BuildProcessSheetInput): ProcessSheetDo
       const dataSources = Array.isArray(stage?.dataSource)
         ? stage.dataSource.join('、')
         : stage?.dataSource ?? '';
-      const assessment = inspection && isInspectionComplete(inspection, !!session.bdnPhotoUri, index === 0)
+      const assessment = inspection && isInspectionComplete(inspection, !!session.bdnPhotoUri, session)
         ? assessNodeRisk(session, name)
         : null;
       const resolution = getNodeRiskResolution(session, name, assessment);

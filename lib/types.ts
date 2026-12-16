@@ -76,7 +76,7 @@ export interface EquipmentInspection {
   a6: boolean;
   /** 主机排气温度是否不正常（true → -0.5） */
   a7: boolean;
-  /** 主机转速记录（仅记录，不再与设定转速自动比较） */
+  /** 主机实际转速是否异常（true = 异常 → a8=-0.5） */
   a8: boolean;
   /** 主机负荷是否异常（true → -0.5） */
   a9: boolean;
@@ -100,7 +100,7 @@ export interface EquipmentInspection {
    */
   numericValues: Record<string, string>;
   /**
-   * 需要显示设定值的项的快照（偏差项，以及只记录不比较的主机转速等）。
+   * 需要显示设定值的项的快照（偏差项）。
    * 参考值来自设备配置的设定值，可在此覆盖。
    */
   referenceValues?: Record<string, string>;

@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { normalizeLegacyInspection } from './equipment-check';
 import { removeSavedPdf, clearSavedPdfs } from './pdf-store';
 import { deleteAllHistoryPhotos, deleteHistoryPhotos } from './photos';
 import type { FormulaParams, Session } from './types';
@@ -38,7 +39,22 @@ export async function loadHistory(): Promise<HistoryRecord[]> {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed as HistoryRecord[];
+    return (parsed as HistoryRecord[]).map((record) => {
+      const inspections = record.session?.inspections;
+      if (!record.session || !inspections) return record;
+      const nextInspections = { ...inspections };
+      let changed = false;
+      for (const [name, inspection] of Object.entries(nextInspections)) {
+        const next = normalizeLegacyInspection(inspection);
+        if (next && next !== inspection) {
+          nextInspections[name] = next;
+          changed = true;
+        }
+      }
+      return changed
+        ? { ...record, session: { ...record.session, inspections: nextInspections } }
+        : record;
+    });
   } catch {
     return [];
   }

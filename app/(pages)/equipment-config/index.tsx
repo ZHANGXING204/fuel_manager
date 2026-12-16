@@ -4,6 +4,8 @@ import PressableScale from '@/components/PressableScale';
 import {
   deriveFuelSystemSelection,
   EXTRA_FUEL_QUESTIONS,
+  isTemperatureConfigVisible,
+  isValveConfigVisible,
   loadEquipmentCatalog,
   loadExtraFuelAnswers,
   preparationSafety,
@@ -92,7 +94,20 @@ export default function EquipmentConfigScreen() {
             row.unit ? `（${row.unit}）` : ''
           }${row.setpointRequired ? ' *' : ''}`;
           const hasQuestion = !!row.question;
-          const expanded = !hasQuestion || row.installed;
+          const isValveRow = row.id === 'valve';
+          const isTempRow = row.id === 'heater' || row.id === 'cooler';
+          // 三通阀：只有没有自动燃油转换控制系统时才填写。
+          // 加热器/冷却器：有自动温控时隐藏填写区。
+          const expanded = isValveRow
+            ? isValveConfigVisible(row)
+            : isTempRow
+              ? isTemperatureConfigVisible(extraAnswers)
+              : !hasQuestion || row.installed;
+          const collapsedText = isValveRow
+            ? '已配备自动燃油转换控制系统，无需填写三通阀。'
+            : isTempRow
+              ? '已配备自动温控系统，无需填写。'
+              : '本船没有该设备，无需填写。';
           return (
           <View key={row.id} className="mt-5 pt-4 border-t border-hairline">
             <Text className="text-text font-display text-md">{row.name}</Text>
@@ -197,7 +212,7 @@ export default function EquipmentConfigScreen() {
                 </View>
               </>
             ) : (
-              <Text className="text-text-muted text-xs mt-3">本船没有该设备，无需填写。</Text>
+              <Text className="text-text-muted text-xs mt-3">{collapsedText}</Text>
             )}
           </View>
           );

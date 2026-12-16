@@ -109,7 +109,7 @@ export default function RiskFactorsScreen() {
     && isInspectionComplete(
       selected.inspection,
       !!session.bdnPhotoUri,
-      (session.keyNodes?.names ?? [])[0] === selected.nodeName,
+      session,
     )
   );
   const assessment = ready && session && selected

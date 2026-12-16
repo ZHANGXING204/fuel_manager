@@ -15,7 +15,9 @@ import type {
  * R = (1 + 燃油系统扣分 + 主机扣分) × b1 × b2
  * - b1：燃油状态。不满足要求为 0，否则为 1。拍照录入本身不把 b1 判成 0。
  * - b2：上一节点故障。未消除为 0，否则为 1。为 0 时 R 为 0，即高风险。
- * - 三通阀只计入第一个节点（换油前）。
+ * - 三通阀是否出现/计入由设备配置中的“是否有自动燃油转换控制系统”决定：
+ *   选了“否”（有三通阀）时每个节点都计入，选了“是”时不计入。
+ * - “是否有自动温控”选了“是”时隐藏燃油加热器检查项。
  * - 低风险 R≥1.0，高风险 R≤0.5，其余为中风险。
  * - 缺失数据不得按正常处理。
  */
@@ -158,18 +160,14 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
   {
     key: 'a8',
     equipment: '主机',
-    item: '转速',
-    inputType: 'numeric',
-    unit: 'r/min',
-    plain: true,
-    referenceFrom: 'engine-speed',
-    measuredLabel: '实际转速',
-    referenceLabel: '设定转速',
+    item: '实际转速（浮动超过5%为异常）',
+    inputType: 'choice',
+    options: ['正常', '异常'],
   },
   {
     key: 'a9',
     equipment: '主机',
-    item: '负荷（浮动5%为异常）',
+    item: '负荷（浮动超过5%为异常）',
     inputType: 'choice',
     options: ['正常', '异常'],
   },
@@ -183,7 +181,37 @@ export const EQUIPMENT_CHECK_ITEMS: EquipmentCheckItem[] = [
 ];
 
 /** 数值录入类检查项（含偏差项、只记录项） */
-export const NUMERIC_KEYS = ['a3', 'a8', 'a10', 'a11', 'a12'] as const;
+export const NUMERIC_KEYS = ['a3', 'a10', 'a11', 'a12'] as const;
+
+export interface CheckVisibility {
+  /** 没有自动燃油转换控制系统（即有三通阀）时为 true */
+  valve: boolean;
+  /** 没有自动温控时为 true */
+  heater: boolean;
+}
+
+/** 由设备配置推导出的检查项可见性。 */
+export function getCheckVisibility(
+  session: { fuelSystem?: Session['fuelSystem'] } | null | undefined,
+): CheckVisibility {
+  const checklist = session?.fuelSystem?.checklist;
+  return {
+    valve: checklist?.autoChangeover === false,
+    heater: checklist?.autoTempControl !== true,
+  };
+}
+
+/** 按设备配置筛选本船需要填写的检查项。 */
+export function getSessionCheckItems(
+  session: { fuelSystem?: Session['fuelSystem'] } | null | undefined,
+): EquipmentCheckItem[] {
+  const visibility = getCheckVisibility(session);
+  return EQUIPMENT_CHECK_ITEMS.filter((item) => {
+    if (item.key === 'a20' || item.key === 'a21') return visibility.valve;
+    if (item.key === 'a12' || item.key === 'a22') return visibility.heater;
+    return true;
+  });
+}
 
 /**
  * 需要与「正常值」比较才能判定的项。
@@ -301,12 +329,6 @@ export function describeDeviation(key: string, result: DeviationResult): string 
   const direction = result.percent > 0 ? '偏高' : result.percent < 0 ? '偏低' : '无偏差';
   const within = result.deviated ? `超出 ±${tolerance}%` : `在 ±${tolerance}% 内`;
   return `记录 ${result.measured}${unit} / 正常 ${result.reference}${unit}，${direction} ${Math.abs(result.percent).toFixed(1)}%（${within}）`;
-}
-
-/** 第一个关键节点才判断三通阀。 */
-export function isFirstStage(names: string[] | undefined, nodeName: string): boolean {
-  if (!names || names.length === 0) return nodeName === '换油前';
-  return names[0] === nodeName;
 }
 
 /** 偏差项对应的布尔标志语义：a3 等表示“偏离”，a20 表示“温度合适”。 */
@@ -446,22 +468,23 @@ export function sessionBdnSatisfied(session: {
   return undefined;
 }
 
-/** 从检查记录中提取本节点计入风险的异常项。三通阀只在第一节点计入。 */
+/** 从检查记录中提取本节点计入风险的异常项。 */
 export function getCurrentRiskFactors(
   inspection: EquipmentInspection,
-  stageOne = true,
   b1Satisfied?: boolean,
+  visibility: CheckVisibility = { valve: true, heater: true },
 ): CurrentRiskFactor[] {
   const triggered: string[] = [];
   // b1 由会话层（BDN 识别结果）决定，没有结论时退回节点上存的值。
   const b1Ok = b1Satisfied ?? inspection.b1;
   if (!b1Ok) triggered.push('b1');
   for (const key of ['a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a8', 'a9', 'a10', 'a11', 'a12', 'a19'] as const) {
+    if (key === 'a12' && !visibility.heater) continue;
     if (inspection[key]) triggered.push(key);
   }
-  if (stageOne && !inspection.a20) triggered.push('a20');
-  if (stageOne && inspection.a21) triggered.push('a21');
-  if (!inspection.a22) triggered.push('a22');
+  if (visibility.valve && !inspection.a20) triggered.push('a20');
+  if (visibility.valve && inspection.a21) triggered.push('a21');
+  if (visibility.heater && !inspection.a22) triggered.push('a22');
 
   return triggered.map((key) => {
     const meta = RISK_FACTOR_META[key];
@@ -524,9 +547,9 @@ export interface NodeRiskAssessment {
  */
 export function evaluateInspection(
   inspection: EquipmentInspection,
-  stageOne: boolean,
   previousFault?: FaultFollowup,
   b1Satisfied?: boolean,
+  visibility: CheckVisibility = { valve: true, heater: true },
 ): { coefficients: Record<string, number>; score: number } {
   const a1 = 1.0;
   const coefficients: Record<string, number> = {
@@ -564,10 +587,10 @@ export function evaluateInspection(
   if (inspection.a9 === true) coefficients.a9 = -0.5;
   if (inspection.a10 === true) coefficients.a10 = -0.1;
   if (inspection.a11 === true) coefficients.a11 = -0.1;
-  if (inspection.a12 === true) coefficients.a12 = -0.1;
-  if (stageOne && inspection.a20 === false) coefficients.a20 = -0.1;
-  if (stageOne && inspection.a21 === true) coefficients.a21 = -0.1;
-  if (inspection.a22 === false) coefficients.a22 = -0.1;
+  if (visibility.heater && inspection.a12 === true) coefficients.a12 = -0.1;
+  if (visibility.valve && inspection.a20 === false) coefficients.a20 = -0.1;
+  if (visibility.valve && inspection.a21 === true) coefficients.a21 = -0.1;
+  if (visibility.heater && inspection.a22 === false) coefficients.a22 = -0.1;
   if (inspection.a19 === true) coefficients.a19 = -0.1;
 
   // 扣分项都是 0.1 的整数倍，用「十分之一」为单位做整数累加。
@@ -597,51 +620,46 @@ export function evaluateInspection(
 
 /**
  * 判断单次节点检查是否已完整填写。
- * BDN 照片为全程一次项（bdnFilled 单独传入），其余各项需全部填写。
+ * BDN 照片为全程一次项（bdnFilled 单独传入），其余需要显示的检查项需全部填写。
+ * 三通阀、加热器项是否要求填写，由设备配置里的自动化能力决定。
  */
 export function isInspectionComplete(
   inspection: EquipmentInspection | undefined,
   bdnFilled: boolean,
-  stageOne = true,
+  session?: { fuelSystem?: Session['fuelSystem'] } | null,
 ): boolean {
-  if (!inspection) return false;
-  const choiceKeys = [
-    'b2',
-    'a2',
-    // 三通阀只在第一个节点出现，后续节点不要求填。
-    ...(stageOne ? (['a21'] as const) : []),
-    'a4',
-    'a22',
-    'a5',
-    'a6',
-    'a7',
-    'a9',
-    'a19',
-  ];
-  // 普通数值项：需同时录数值和“正常/偏离”。目前没有这类项了。
-  const numericKeys: string[] = [];
-  // 与正常值比较的项：只要求填实测值，是否偏离由公式算。
-  const deviationKeys: string[] = [
-    'a3', 'a10', 'a11', 'a12',
-    ...(stageOne ? ['a20'] : []),
-  ];
-  const plainNumericKeys = ['a8'];
-  // 单选项必须由用户显式作答，不能使用风险计算的布尔默认值代替。
-  const choicesOk = choiceKeys.every(
-    (k) => (inspection.choiceValues[k] ?? '').trim() !== '',
-  );
-  const numericsOk = numericKeys.every(
-    (k) =>
-      (inspection.choiceValues[k] ?? '').trim() !== '' &&
-      (inspection.numericValues[k] ?? '').trim() !== '',
-  );
-  const deviationsOk = deviationKeys.every(
-    (k) => (inspection.numericValues[k] ?? '').trim() !== '',
-  );
-  const plainNumericsOk = plainNumericKeys.every(
-    (k) => (inspection.numericValues[k] ?? '').trim() !== '',
-  );
-  return choicesOk && numericsOk && deviationsOk && plainNumericsOk && bdnFilled;
+  if (!inspection || !bdnFilled) return false;
+  return getSessionCheckItems(session).every((item) => {
+    // b1 的填写状态由 bdnFilled 单独保证。
+    if (item.inputType === 'photo') return true;
+    if (item.inputType === 'numeric') {
+      return (inspection.numericValues?.[item.key] ?? '').trim() !== '';
+    }
+    // 单选项必须由用户显式作答，不能使用风险计算的布尔默认值代替。
+    return (inspection.choiceValues?.[item.key] ?? '').trim() !== '';
+  });
+}
+
+/**
+ * 兼容旧版节点检查记录：旧版 a8 是实际转速数值（referenceValues.a8 是设定转速），
+ * 现在改为“正常/异常”选项（浮动超过 5% 为异常），这里按旧数据推导一次。
+ */
+export function normalizeLegacyInspection(
+  inspection: EquipmentInspection | undefined,
+): EquipmentInspection | undefined {
+  if (!inspection) return inspection;
+  const choiceValues = { ...inspection.choiceValues };
+  const choice = String(choiceValues.a8 ?? '').trim();
+  if (choice === '正常' || choice === '异常') {
+    const abnormal = choice === '异常';
+    return inspection.a8 === abnormal ? inspection : { ...inspection, a8: abnormal };
+  }
+  const actual = parseNumericInput(inspection.numericValues?.a8);
+  const reference = parseNumericInput(inspection.referenceValues?.a8);
+  if (actual === null || reference === null || reference <= 0) return inspection;
+  const abnormal = Math.abs(actual - reference) / reference * 100 - 5 > 1e-9;
+  choiceValues.a8 = abnormal ? '异常' : '正常';
+  return { ...inspection, a8: abnormal, choiceValues };
 }
 
 /** 多选数据来源中只要包含“缺失”，就仍按缺失数据处理。 */
@@ -675,15 +693,17 @@ export function derivePreviousFault(
   if (answer !== undefined) return answer ? '已解决' : '未解决';
   const previous = session.inspections?.[previousRisk.nodeName];
   if (!previous) return '无';
+  const visibility = getCheckVisibility(session);
   const previousFactors = getCurrentRiskFactors(
     previous,
-    isFirstStage(names, previousRisk.nodeName),
+    undefined,
+    visibility,
   );
   if (previousFactors.length === 0) return '无';
   const current = session.inspections?.[nodeName];
   if (!current) return '未解决';
   const currentKeys = new Set(
-    getCurrentRiskFactors(current, isFirstStage(names, nodeName)).map((factor) => factor.key),
+    getCurrentRiskFactors(current, undefined, visibility).map((factor) => factor.key),
   );
   return previousFactors.some((factor) => currentKeys.has(factor.key)) ? '未解决' : '已解决';
 }
@@ -796,11 +816,11 @@ export function assessNodeRisk(
 ): NodeRiskAssessment | null {
   const inspection = session.inspections?.[nodeName];
   if (!inspection) return null;
-  const stageOne = isFirstStage(session.keyNodes?.names, nodeName);
   const previousFault = derivePreviousFault(session, nodeName);
   const b1Satisfied = sessionBdnSatisfied(session);
-  const { score } = evaluateInspection(inspection, stageOne, previousFault, b1Satisfied);
-  const factors = getCurrentRiskFactors(inspection, stageOne, b1Satisfied);
+  const visibility = getCheckVisibility(session);
+  const { score } = evaluateInspection(inspection, previousFault, b1Satisfied, visibility);
+  const factors = getCurrentRiskFactors(inspection, b1Satisfied, visibility);
   const dataSource = session.stageRecords?.[nodeName]?.dataSource;
   const missingData = hasMissingDataSource(dataSource);
   const rank = adjustRank(rankFromR(score), { dataSource });
@@ -841,7 +861,7 @@ export function evaluateSessionRisk(session: Session): { r: number | null; rank:
   if (!isInspectionComplete(
     lastFilled.inspection,
     !!session.bdnPhotoUri,
-    isFirstStage(session.keyNodes?.names, lastFilled.nodeName),
+    session,
   )) {
     return { r: null, rank: null };
   }

@@ -234,7 +234,7 @@ export default function FlowDetailScreen() {
     && isInspectionComplete(
       latestInspection.inspection,
       !!session.bdnPhotoUri,
-      (session.keyNodes?.names ?? [])[0] === latestInspection.nodeName,
+      session,
     )
     ? assessNodeRiskDisplay(session, latestInspection.nodeName)
     : null;

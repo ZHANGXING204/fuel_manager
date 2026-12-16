@@ -14,6 +14,7 @@ import {
   computeDeviation,
   DEVIATION_SPECS,
   EQUIPMENT_CHECK_ITEMS,
+  getSessionCheckItems,
   getPreviousNodeRisk,
   isInspectionComplete,
   isPreviousRiskAnswerMissing,
@@ -47,7 +48,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, BackHandler, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-/** 需要从设备配置取设定值的检查项：偏差项，以及像主机转速这样只记录、不自动比较的项。 */
+/** 需要从设备配置取设定值的检查项（偏差项）。 */
 const REFERENCE_SOURCES = [
   ...Object.entries(DEVIATION_SPECS).map(([key, spec]) => ({
     key,
@@ -202,10 +203,11 @@ export default function StepsScreen() {
     const source = current.inspections?.[nodeName];
     const nextReference: Record<string, string> = { ...(source?.referenceValues ?? {}) };
     let changed = false;
+    const visibleKeys = new Set(getSessionCheckItems(current).map((item) => item.key));
     for (const { key, referenceFrom } of REFERENCE_SOURCES) {
       if (!referenceFrom) continue;
-      // 三通阀只在第一个节点出现，其余节点不写它的参考值。
-      if (key === 'a20' && currentIdx !== 0) continue;
+      // 被设备配置隐藏的检查项不写入参考值。
+      if (!visibleKeys.has(key)) continue;
       const setpoint = (equipment.find((item) => item.id === referenceFrom)?.setpoint ?? '').trim();
       if ((nextReference[key] ?? '') === setpoint) continue;
       if (setpoint) nextReference[key] = setpoint;
@@ -332,7 +334,9 @@ export default function StepsScreen() {
       ...merged.referenceValues,
       ...(patch.referenceValues ?? {}),
     };
+    const visibleKeys = new Set(getSessionCheckItems(current).map((item) => item.key));
     for (const { key, referenceFrom } of REFERENCE_SOURCES) {
+      if (!visibleKeys.has(key)) continue;
       const stored = (merged.referenceValues[key] ?? '').trim();
       if (stored) continue;
       if (!referenceFrom) continue;
@@ -578,7 +582,7 @@ export default function StepsScreen() {
       });
       return;
     }
-    if (!isInspectionComplete(inspection, bdnFilled, currentIdx === 0)) {
+    if (!isInspectionComplete(inspection, bdnFilled, sessionRef.current ?? session)) {
       showDialog({
         title: '检查项目未完成',
         message: '请完整填写当前节点的所有检查项目后再提交。',
@@ -600,27 +604,26 @@ export default function StepsScreen() {
    * 缺正常值就没有判定依据，不能按正常放过去，所以在提交闸口拦住。
    * 这里不改进 isInspectionComplete，避免历史记录被判成未完成。
    */
-  const unresolvedDeviations = ([
-    'a3', 'a10', 'a11', 'a12',
-    ...(currentIdx === 0 ? ['a20'] : []),
-  ] as string[])
+  const unresolvedDeviations = getSessionCheckItems(session)
+    .filter((item) => item.deviation)
+    .map((item) => item.key)
     .filter(
       (key) =>
         (inspection?.numericValues?.[key] ?? '').trim() !== ''
         && referenceValueOf(key).trim() === '',
     );
 
-  const currentComplete = isInspectionComplete(inspection, bdnFilled, currentIdx === 0)
+  const currentComplete = isInspectionComplete(inspection, bdnFilled, session)
     && unresolvedDeviations.length === 0
     // 旧记录里已提交的节点没有该确认字段，仍按原自动逻辑展示；未提交节点必须确认。
     && (submitted || !previousAnswerMissing);
 
-  // 按设备分组渲染。三通阀只在第一个节点判断。
+  // 按设备分组渲染。三通阀、加热器项已按设备配置过滤。
+  const visibleItems = getSessionCheckItems(session);
   const grouped = EQUIPMENT_ORDER
-    .filter((name) => currentIdx === 0 || name !== '三通阀')
     .map((name) => ({
       equipment: name,
-      items: EQUIPMENT_CHECK_ITEMS.filter((i) => i.equipment === name),
+      items: visibleItems.filter((i) => i.equipment === name),
     }))
     .filter((g) => g.items.length > 0);
 

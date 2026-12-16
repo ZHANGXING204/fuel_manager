@@ -44,7 +44,7 @@ export const EQUIPMENT_TEMPLATE: EquipmentRecord[] = [
   { id: 'fine-filter', name: '细滤器', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '压差', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
   { id: 'viscosity', name: '黏度控制器', spec: '', setpoint: '', unit: 'cSt', setpointLabel: '黏度', setpointRequired: false, installed: true, question: '是否有燃油黏度控制', checklistKey: 'viscosityControl', status: '', lastService: '', remark: '' },
   { id: 'piping', name: '供回油管路', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
-  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', setpointLabel: '切换温度', setpointRequired: true, installed: true, question: '是否可以自动切换回原燃油', checklistKey: 'autoSwitchBack', status: '', lastService: '', remark: '' },
+  { id: 'valve', name: '三通阀', spec: '', setpoint: '', unit: '℃', setpointLabel: '切换温度', setpointRequired: true, installed: true, question: '是否有自动燃油转换控制系统', checklistKey: 'autoChangeover', status: '', lastService: '', remark: '' },
   { id: 'sensor', name: '温度/压力/黏度传感器', spec: '', setpoint: '', unit: '', setpointLabel: '', setpointRequired: false, installed: true, question: '是否有燃油压力监测', checklistKey: 'pressureMonitor', status: '', lastService: '', remark: '' },
   { id: 'engine-speed', name: '主机转速参考', spec: '', setpoint: '', unit: 'rpm', setpointLabel: '额定转速', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
   { id: 'engine-pump', name: '主机高压油泵', spec: '', setpoint: '', unit: 'MPa', setpointLabel: '出口压力', setpointRequired: true, installed: true, question: '', checklistKey: '', status: '', lastService: '', remark: '' },
@@ -55,11 +55,10 @@ export const EQUIPMENT_TEMPLATE: EquipmentRecord[] = [
 
 /** 没有对应设备的自动化能力问题，统一显示在设备配置页末尾。 */
 export const EXTRA_FUEL_QUESTIONS: { key: string; label: string }[] = [
-  { key: 'autoChangeover', label: '是否有自动燃油转换控制系统' },
   { key: 'autoTempControl', label: '是否有自动温控' },
 ];
 
-/** 全部 6 项燃油系统自动化能力问题（顺序与 Web 端一致）。 */
+/** 全部燃油系统自动化能力问题（顺序与 Web 端一致）。 */
 export const FUEL_QUESTIONS: { key: string; label: string }[] = [
   ...EQUIPMENT_TEMPLATE
     .filter((item) => item.question && item.checklistKey)
@@ -68,6 +67,16 @@ export const FUEL_QUESTIONS: { key: string; label: string }[] = [
 ];
 
 export type ExtraFuelAnswers = Record<string, boolean | undefined>;
+
+/** 配置页三通阀：只有没有自动燃油转换控制系统（即有三通阀）时才填写。 */
+export function isValveConfigVisible(row: EquipmentRecord | undefined): boolean {
+  return !!row && row.installed === false;
+}
+
+/** 有自动温控时隐藏燃油加热器和冷却器的填写。 */
+export function isTemperatureConfigVisible(extra: ExtraFuelAnswers): boolean {
+  return extra.autoTempControl !== true;
+}
 
 export function blankEquipmentCatalog(): EquipmentRecord[] {
   return EQUIPMENT_TEMPLATE.map((item) => ({ ...item }));
@@ -97,14 +106,30 @@ export async function loadEquipmentCatalog(): Promise<EquipmentRecord[]> {
         remark: typeof old.remark === 'string' ? old.remark : '',
       };
     });
-    // 旧版本把“是否可以自动切换回原燃油”放在末尾额外问题中；
-    // 现在该问题控制三通阀，读取旧数据时迁移到三通阀的 installed。
+    // 旧版本在末尾单独询问“是否有自动燃油转换控制系统”，更早的版本还问过
+    // “是否可以自动切换回原燃油”。现在三通阀由“是否有自动燃油转换控制系统”
+    // 控制，读取旧数据时一次性迁移到三通阀的 installed，并清掉旧答案。
     try {
       const rawExtra = await AsyncStorage.getItem(EXTRA_FUEL_KEY);
       const oldExtra = rawExtra ? JSON.parse(rawExtra) as Record<string, unknown> : null;
-      if (oldExtra && typeof oldExtra.autoSwitchBack === 'boolean') {
+      if (oldExtra) {
         const valve = catalog.find((item) => item.id === 'valve');
-        if (valve) valve.installed = oldExtra.autoSwitchBack;
+        const hasChangeover = typeof oldExtra.autoChangeover === 'boolean';
+        const hasSwitchBack = typeof oldExtra.autoSwitchBack === 'boolean';
+        let migrated = false;
+        if (hasChangeover) {
+          if (valve) valve.installed = oldExtra.autoChangeover === true;
+          migrated = true;
+        } else if (hasSwitchBack) {
+          if (valve) valve.installed = oldExtra.autoSwitchBack === true;
+          migrated = true;
+        }
+        if (migrated) {
+          delete oldExtra.autoChangeover;
+          delete oldExtra.autoSwitchBack;
+          await AsyncStorage.setItem(EXTRA_FUEL_KEY, JSON.stringify(oldExtra));
+          await AsyncStorage.setItem(CATALOG_KEY, JSON.stringify(catalog));
+        }
       }
     } catch {
       // 忽略旧额外问题读取失败，不影响设备配置。
