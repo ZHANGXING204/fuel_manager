@@ -1399,6 +1399,22 @@ function equipmentView() {
   const rows = state.equipment || [];
   const safety = preparationSafety();
   const autoTemp = state.extraQuestions?.autoTempControl === true;
+  const extraQuestionHtml = (key) => {
+    const entry = EXTRA_FUEL_QUESTIONS.find(([questionKey]) => questionKey === key);
+    if (!entry) return '';
+    const [, label] = entry;
+    const answer = state.extraQuestions?.[key];
+    return `
+      <div class="equipment-question">
+        <div class="question-label">${esc(label)}</div>
+        <div class="choice">
+          ${['是', '否'].map((option) => {
+            const on = answer === (option === '是');
+            return `<button type="button" class="${on ? 'on' : ''}" data-extra-question="${esc(key)}" data-value="${option}" ${locked ? 'disabled' : ''}>${option}</button>`;
+          }).join('')}
+        </div>
+      </div>`;
+  };
   return `
     ${header('机舱燃油+动力系统配置')}
     <p class="lede">填写本船已有设备的正常参数和当前状态。没有的设备留空。这些资料可以留存，亦可修改完善。</p>
@@ -1425,6 +1441,7 @@ function equipmentView() {
             : '本船没有该设备，无需填写。';
         return `
         <div class="equipment-row${expanded ? '' : ' is-collapsed'}">
+          ${row.id === 'heater' ? extraQuestionHtml('autoTempControl') : ''}
           <div class="equipment-name">${esc(row.name)}</div>
           ${hasQuestion ? `
           <div class="equipment-question">
@@ -1459,22 +1476,6 @@ function equipmentView() {
         </div>
       `;
       }).join('')}
-      <div class="extra-questions">
-        <div class="extra-questions-title">燃油系统自动化能力</div>
-        ${EXTRA_FUEL_QUESTIONS.map(([key, label]) => {
-          const answer = state.extraQuestions?.[key];
-          return `
-          <div class="equipment-question">
-            <div class="question-label">${esc(label)}</div>
-            <div class="choice">
-              ${['是', '否'].map((option) => {
-                const on = answer === (option === '是');
-                return `<button type="button" class="${on ? 'on' : ''}" data-extra-question="${esc(key)}" data-value="${option}" ${locked ? 'disabled' : ''}>${option}</button>`;
-              }).join('')}
-            </div>
-          </div>`;
-        }).join('')}
-      </div>
       <button class="btn" type="submit" ${locked ? 'disabled' : ''}>保存</button>
     </form>
   `;

@@ -68,6 +68,35 @@ export default function EquipmentConfigScreen() {
     setEditing(false);
   };
 
+  const renderExtraQuestions = () =>
+    EXTRA_FUEL_QUESTIONS.map((question) => {
+      const answer = extraAnswers[question.key];
+      return (
+        <View key={question.key} className="mt-3 mb-3">
+          <Text className="text-text-secondary text-xs mb-1">{question.label}</Text>
+          <View className="flex-row gap-2">
+            {[true, false].map((value) => {
+              const active = answer === value;
+              return (
+                <PressableScale
+                  key={String(value)}
+                  disabled={!editing}
+                  onPress={() => setExtraAnswer(question.key, value)}
+                  className={`px-3 py-2 rounded-sm border ${
+                    active ? 'border-accent bg-accent-muted' : 'border-border bg-surface'
+                  }`}
+                >
+                  <Text className={`text-sm ${active ? 'text-accent' : 'text-text-secondary'}`}>
+                    {value ? '是' : '否'}
+                  </Text>
+                </PressableScale>
+              );
+            })}
+          </View>
+        </View>
+      );
+    });
+
   return (
     <SafeAreaView className="flex-1 bg-background" edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -110,6 +139,7 @@ export default function EquipmentConfigScreen() {
               : '本船没有该设备，无需填写。';
           return (
           <View key={row.id} className="mt-5 pt-4 border-t border-hairline">
+            {row.id === 'heater' ? renderExtraQuestions() : null}
             <Text className="text-text font-display text-md">{row.name}</Text>
             {hasQuestion ? (
               <View className="mt-3">
@@ -217,36 +247,6 @@ export default function EquipmentConfigScreen() {
           </View>
           );
         })}
-        <View className="mt-6 pt-5 border-t border-hairline">
-          <Text className="text-text font-display text-md">燃油系统自动化能力</Text>
-          {EXTRA_FUEL_QUESTIONS.map((question) => {
-            const answer = extraAnswers[question.key];
-            return (
-              <View key={question.key} className="mt-3">
-                <Text className="text-text-secondary text-xs mb-1">{question.label}</Text>
-                <View className="flex-row gap-2">
-                  {[true, false].map((value) => {
-                    const active = answer === value;
-                    return (
-                      <PressableScale
-                        key={String(value)}
-                        disabled={!editing}
-                        onPress={() => setExtraAnswer(question.key, value)}
-                        className={`px-3 py-2 rounded-sm border ${
-                          active ? 'border-accent bg-accent-muted' : 'border-border bg-surface'
-                        }`}
-                      >
-                        <Text className={`text-sm ${active ? 'text-accent' : 'text-text-secondary'}`}>
-                          {value ? '是' : '否'}
-                        </Text>
-                      </PressableScale>
-                    );
-                  })}
-                </View>
-              </View>
-            );
-          })}
-        </View>
       </ScrollView>
       <View className="px-4 pt-3 pb-2 border-t border-hairline bg-background">
         <PressableScale
